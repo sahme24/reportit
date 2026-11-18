@@ -72,6 +72,53 @@ _ENABLED = os.environ.get("REPORTIT_SANDBOX", "on").lower() not in (
 _BROWSER_USABLE = True
 
 
+# Deadlines for the steps of a browser session that have none of their own. A
+# renderer starved of memory on a small box stops answering, and calls such as
+# closing its context then wait indefinitely, so one stuck link holds the whole
+# scan. Measured on the production VM: a batch that normally takes 20s
+# occasionally went silent for minutes with nothing in the log.
+_START_S = 25          # starting the driver and launching the browser
+_CLEANUP_S = 5         # closing a context, the browser, or the driver
+_OBSERVE_S = 10        # reading the loaded page
+_LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
+
+
+async def _bounded(awaitable, seconds, what):
+    """Wait for an awaitable, but give up after `seconds`.
+
+    Returns its result, or None when it timed out or raised. Meant for
+    cleanup, where a failure should be logged and walked past rather than
+    allowed to hang or abort the scan.
+    """
+    try:
+        return await asyncio.wait_for(awaitable, timeout=seconds)
+    except asyncio.TimeoutError:
+        logger.warning("%s did not finish within %ss; abandoning it", what, seconds)
+    except Exception as e:
+        logger.warning("%s failed: %s", what, e)
+    return None
+
+
+async def acquire_within(gate, seconds):
+    """Take a slot from an asyncio.Semaphore, waiting at most `seconds`.
+
+    Returns True when a slot was taken (the caller must release it) and False
+    when none became free in time. Used to let only one batch of links open
+    at a time: two Chromium instances at once do not fit on the production VM.
+    """
+    if type(gate) is not asyncio.Semaphore:
+        raise ValueError("gate must be an asyncio.Semaphore, got " + type(gate).__name__)
+    if type(seconds) is not int and type(seconds) is not float:
+        raise ValueError("seconds must be a number, got " + repr(seconds))
+    if seconds < 0:
+        raise ValueError("seconds must not be negative, got " + repr(seconds))
+    try:
+        await asyncio.wait_for(gate.acquire(), timeout=seconds)
+        return True
+    except asyncio.TimeoutError:
+        return False
+
+
 def is_available() -> bool:
     """True when detonation can actually run: bindings importable, a browser
     that has launched at least once, and not disabled by config."""
@@ -101,18 +148,24 @@ def _blank_result() -> dict:
     }
 
 
-def skipped_result(url: str, domain: str) -> dict:
-    """The result for a link that was never opened because the scan ran out of
-    time. It is a real result rather than silence, so the person sees "not
-    opened" instead of assuming every link in their email was checked."""
+def skipped_result(url: str, domain: str, reason: str = "skipped") -> dict:
+    """The result for a link that was never opened. It is a real result rather
+    than silence, so the person sees "not opened" instead of assuming every
+    link in their email was checked.
+
+    reason  "skipped"      ran out of time, or the server was busy
+            "unavailable"  the browser itself could not be used
+    """
     if type(url) is not str:
         raise ValueError("url must be a str, got " + type(url).__name__)
     if type(domain) is not str:
         raise ValueError("domain must be a str, got " + type(domain).__name__)
+    if reason != "skipped" and reason != "unavailable":
+        raise ValueError("reason must be 'skipped' or 'unavailable', got " + repr(reason))
     result = _blank_result()
     result["url"] = url
     result["landed_on"] = domain
-    result["error"] = "skipped"
+    result["error"] = reason
     return result
 
 
@@ -331,12 +384,19 @@ async def browser_session():
     context per link is cheap and still gives each one its own cookie jar,
     cache and storage, which is the isolation that actually matters here.
     """
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True, args=_LAUNCH_ARGS)
+    # Started and stopped by hand rather than with `async with`, so the
+    # shutdown can be given a deadline: a wedged browser otherwise makes the
+    # context manager's exit wait forever and the scan never finishes.
+    playwright = await asyncio.wait_for(async_playwright().start(), timeout=_START_S)
+    try:
+        browser = await playwright.chromium.launch(
+            headless=True, args=_LAUNCH_ARGS, timeout=_START_S * 1000)
         try:
             yield browser
         finally:
-            await browser.close()
+            await _bounded(browser.close(), _CLEANUP_S, "browser close")
+    finally:
+        await _bounded(playwright.stop(), _CLEANUP_S, "playwright stop")
 
 
 async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
@@ -384,7 +444,14 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
                                     timeout=timeout_ms)
                     # Let client-side redirects and injected forms settle.
                     await asyncio.sleep(2)
-                    observed = await _observe_page(page)
+                    try:
+                        observed = await asyncio.wait_for(
+                            _observe_page(page), timeout=_OBSERVE_S)
+                    except asyncio.TimeoutError:
+                        # A page this unresponsive still gets its screenshot
+                        # attempt; it just reports nothing about its forms.
+                        logger.warning("reading %s timed out", url)
+                        observed = {}
                     result.update(observed)
                     result["final_url"] = page.url
 
@@ -404,7 +471,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
             finally:
                 # Close the CONTEXT only. The browser may be shared with the
                 # other links in this batch; closing it here would kill them.
-                await context.close()
+                await _bounded(context.close(), _CLEANUP_S, "context close")
     except Exception as e:  # launch failure, missing browser binary, ...
         global _BROWSER_USABLE
         if "executable doesn't exist" in str(e).lower():
@@ -456,6 +523,27 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
     result["threat_level"] = ("malicious" if score >= 55
                               else "suspicious" if score >= 25 else "none")
     return result
+
+
+async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None) -> dict:
+    """detonate() with a hard ceiling on the whole link.
+
+    The page timeout only covers loading. Everything after it (settling,
+    reading the page, the screenshot, closing the context) has its own limit
+    now, but this is the backstop: whatever goes wrong inside, one link
+    cannot hold the batch for longer than its page timeout plus a grace
+    period, and it comes back as an ordinary result with an error.
+    """
+    limit = timeout_ms / 1000 + _LINK_GRACE_S
+    try:
+        return await asyncio.wait_for(
+            detonate(url, timeout_ms=timeout_ms, browser=browser), timeout=limit)
+    except asyncio.TimeoutError:
+        logger.warning("%s ran past its %.0fs ceiling and was cut off", url, limit)
+        result = _blank_result()
+        result["url"] = url
+        result["error"] = "timeout"
+        return result
 
 
 # Back-compat alias for the original name.

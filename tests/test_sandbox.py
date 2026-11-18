@@ -8,7 +8,9 @@ import asyncio
 import time
 
 from threadline.models import UrlInfo
-from threadline.sandbox import prioritize, run_with_budget, skipped_result, sandbox_finding
+from threadline import ai
+from threadline.sandbox import (_bounded, acquire_within, prioritize, run_with_budget,
+                                sandbox_finding, skipped_result)
 
 
 def make_url(name, flags):
@@ -275,3 +277,137 @@ def test_budget_rejects_bad_settings():
         except ValueError:
             raised = True
         assert raised, "accepted " + repr((jobs, concurrency, budget))
+
+
+def test_skipped_result_can_say_the_browser_was_unavailable():
+    # "Ran out of time" and "the browser could not start" are different
+    # problems. Reporting both as a time limit would send someone looking
+    # for a slow link when the real fault is the server.
+    result = skipped_result("https://a.example/", "a.example", "unavailable")
+    assert result["error"] == "unavailable"
+
+
+def test_skipped_result_rejects_an_unknown_reason():
+    # The reason ends up in the page text. A typo that slipped through would
+    # show a blank or misleading explanation, so only the two real reasons
+    # are accepted.
+    raised = False
+    try:
+        skipped_result("https://a.example/", "a.example", "gremlins")
+    except ValueError:
+        raised = True
+    assert raised
+
+
+def test_bounded_returns_the_result_when_the_step_finishes_in_time():
+    # Cleanup steps are wrapped in this. When they work normally their
+    # result must come straight through untouched.
+    value = asyncio.run(_bounded(make_sleeper(0.01, "closed")(), 5, "test step"))
+    assert value == "closed"
+
+
+def test_bounded_gives_up_on_a_step_that_never_finishes():
+    # This is the guard against the hang seen in production: closing a page
+    # that has stopped responding waits forever. The step has to be abandoned
+    # after its deadline so the scan can carry on and return a result.
+    started = time.time()
+    value = asyncio.run(_bounded(make_sleeper(30, "never")(), 0.3, "stuck step"))
+    assert value is None
+    assert time.time() - started < 3.0
+
+
+def test_bounded_swallows_a_failing_step():
+    # A cleanup call that raises (browser already gone, driver crashed) must
+    # not turn a finished scan into an error. It is logged and walked past.
+    value = asyncio.run(_bounded(make_failer()(), 5, "failing step"))
+    assert value is None
+
+
+def test_acquire_within_takes_a_free_slot():
+    # The ordinary case: nobody else is scanning, so the slot is available
+    # immediately and the scan must not be delayed at all.
+    async def run():
+        gate = asyncio.Semaphore(1)
+        got = await acquire_within(gate, 1)
+        return got
+    assert asyncio.run(run()) is True
+
+
+def test_acquire_within_gives_up_when_the_slot_stays_taken():
+    # If another scan is holding the browser for too long, waiting forever
+    # would freeze this one. After the wait it has to report failure so the
+    # links can be marked "not opened" and the scan can finish.
+    async def run():
+        gate = asyncio.Semaphore(1)
+        await gate.acquire()
+        started = time.time()
+        got = await acquire_within(gate, 0.3)
+        return got, time.time() - started
+    got, elapsed = asyncio.run(run())
+    assert got is False
+    assert elapsed < 2.0
+
+
+def test_acquire_within_gets_the_slot_when_it_frees_up_in_time():
+    # A short queue is the normal busy case: one scan finishes while another
+    # waits. The waiting scan must take the slot, not give up early.
+    async def run():
+        gate = asyncio.Semaphore(1)
+        await gate.acquire()
+
+        async def free_it_soon():
+            await asyncio.sleep(0.1)
+            gate.release()
+
+        asyncio.ensure_future(free_it_soon())
+        return await acquire_within(gate, 2)
+    assert asyncio.run(run()) is True
+
+
+def test_the_gate_makes_two_batches_take_turns():
+    # One scan's Chromium already fills the production VM. Two scans at the
+    # same moment must therefore never have their browsers open together, so
+    # at no point may more than one batch be inside the gate.
+    inside = []
+    peak = [0]
+
+    async def batch(gate):
+        got = await acquire_within(gate, 5)
+        assert got is True
+        inside.append(1)
+        if len(inside) > peak[0]:
+            peak[0] = len(inside)
+        await asyncio.sleep(0.1)
+        inside.pop()
+        gate.release()
+
+    async def run():
+        gate = asyncio.Semaphore(1)
+        await asyncio.gather(batch(gate), batch(gate), batch(gate))
+
+    asyncio.run(run())
+    assert peak[0] == 1
+
+
+def test_acquire_within_rejects_bad_arguments():
+    # These come straight from configuration. A negative wait or the wrong
+    # object should fail loudly at the call rather than hang or crash later.
+    async def run(gate, seconds):
+        return await acquire_within(gate, seconds)
+
+    bad_calls = [(None, 1), ("gate", 1), (asyncio.Semaphore(1), -1),
+                 (asyncio.Semaphore(1), "5")]
+    for gate, seconds in bad_calls:
+        raised = False
+        try:
+            asyncio.run(run(gate, seconds))
+        except ValueError:
+            raised = True
+        assert raised, "accepted " + repr((gate, seconds))
+
+
+def test_the_ai_call_has_a_bounded_timeout():
+    # The SDK's own default is ten minutes with retries, so a single slow
+    # response could keep a scan on screen for half an hour. The limit has to
+    # stay short enough that the heuristic verdict is returned instead.
+    assert 0 < ai.API_TIMEOUT_S <= 60

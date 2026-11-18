@@ -97,18 +97,36 @@ Both matter, and for different reasons:
 |---|---|---|
 | `REPORTIT_SANDBOX` | `on` | `off` disables detonation entirely |
 | `REPORTIT_SANDBOX_MAX_URLS` | `5` | links detonated per scan |
-| `REPORTIT_SANDBOX_CONCURRENCY` | `2` | pages open at once |
+| `REPORTIT_SANDBOX_CONCURRENCY` | `1` | pages open at once within one scan |
 | `REPORTIT_SANDBOX_TIMEOUT_MS` | `12000` | deadline per page |
 | `REPORTIT_SANDBOX_BUDGET_S` | `20` | total seconds for the whole batch of links |
+| `REPORTIT_SANDBOX_BATCH_SLOTS` | `1` | scans that may have links open at the same moment |
+| `REPORTIT_SANDBOX_QUEUE_WAIT_S` | `15` | how long a scan waits for a slot before skipping its links |
 
 **Why these numbers.** Measured on the 892 MB / 2 vCPU production VM, the
 same five links took 28.5s opened one at a time, 29.4s two at a time and
-93s three at a time: a third browser page tips the box into swapping, so
-more concurrency made it slower, not faster. The budget exists because a
-per-page timeout only bounds one link: five slow links still cost five
-timeouts, and a scan watched on a phone was abandoned at 56s. When the
-budget runs out the remaining links are reported as *not opened* rather
-than dropped, and links with warning signs are opened first.
+93s three at a time, so extra concurrency buys no speed. It does cost
+stability: Chromium alone peaks near 800 MB there (8-10 processes, whatever
+the flags: disabling site isolation, capping renderers and blocking fonts,
+media and images all measured within noise of the default), and with two
+pages open a batch occasionally went silent for minutes while the machine
+swapped. Three batches in a row at concurrency 1 stayed at 17-21s each.
+
+The budget exists because a per-page timeout only bounds one link: five
+slow links still cost five timeouts, and a scan watched on a phone was
+abandoned at 56s. When it runs out the remaining links are reported as
+*not opened* rather than dropped, and links with warning signs are opened
+first.
+
+**Nothing may wait forever.** Every step that can block has a deadline:
+starting the browser, reading a page, closing a context, stopping the
+driver, and the whole stage as a backstop. Only one scan's links are open
+at a time; a scan that cannot get the slot in time reports its links as
+not opened instead of queueing indefinitely. The AI call is capped at
+`ai.API_TIMEOUT_S` (the SDK default is ten minutes with retries).
+
+**The real fix is memory.** On a VM with 4 GB or more, raise
+`REPORTIT_SANDBOX_CONCURRENCY` and `REPORTIT_SANDBOX_BUDGET_S` together.
 
 ---
 

@@ -151,7 +151,8 @@ natively, so live scan progress works on this setup — something that was
 never possible on the old domain.
 
 **Memory.** Each scan opens a real browser. On the 24 GB shape that's a
-non-issue; `REPORTIT_SANDBOX_CONCURRENCY` (default 2) caps how many pages
-open at once. On a 1 GB VM keep it at 2 or below: at 3 the same scan
-measured three times slower, because the box starts swapping. If you size
-up the VM, raise it and `REPORTIT_SANDBOX_BUDGET_S` together.
+non-issue; `REPORTIT_SANDBOX_CONCURRENCY` (default 1) caps how many pages
+open at once. On a 1 GB VM leave it at 1: Chromium alone peaks near
+800 MB there, at 3 the same scan measured three times slower, and at 2 a
+batch could stall for minutes while the box swapped. If you size up the
+VM, raise it and `REPORTIT_SANDBOX_BUDGET_S` together.

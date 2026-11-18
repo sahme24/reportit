@@ -294,10 +294,22 @@ _MAX_RAW_CHARS = 1_500_000
 # real browser page load, so cap the count, run a few at a time, and give any
 # single page a hard deadline.
 _SANDBOX_MAX_URLS = int(os.environ.get("REPORTIT_SANDBOX_MAX_URLS", "5"))
-# 2, not 3. Measured on the 892 MB production VM, the same five links took
-# 28.5s at concurrency 1, 29.4s at 2 and 93s at 3: a third browser page tips
-# the box into swapping and everything slows down together.
-_SANDBOX_CONCURRENCY = int(os.environ.get("REPORTIT_SANDBOX_CONCURRENCY", "2"))
+# 1. Measured on the 892 MB production VM, the same five links took 28.5s at
+# concurrency 1, 29.4s at 2 and 93s at 3, so a second page buys no speed. It
+# does cost stability: Chromium alone peaks near 800 MB here, and with two
+# pages open a batch would occasionally stall for minutes while the machine
+# swapped. Raise it only on a VM with several GB to spare.
+_SANDBOX_CONCURRENCY = int(os.environ.get("REPORTIT_SANDBOX_CONCURRENCY", "1"))
+# How many batches of links may be open at once across ALL scans. One scan's
+# browser already fills this VM, so a second person scanning at the same
+# moment would otherwise start another and slow both to a crawl.
+_SANDBOX_BATCH_SLOTS = int(os.environ.get("REPORTIT_SANDBOX_BATCH_SLOTS", "1"))
+# Longest a scan will wait for a free slot before giving up on opening links.
+_SANDBOX_QUEUE_WAIT_S = float(os.environ.get("REPORTIT_SANDBOX_QUEUE_WAIT_S", "15"))
+# Slack on top of the budget for starting and stopping the browser. If the
+# whole stage is still running after budget + this, it is abandoned.
+_SANDBOX_STAGE_GRACE_S = 20.0
+_DETONATION_GATE = asyncio.Semaphore(_SANDBOX_BATCH_SLOTS)
 # One page can't hold up the batch for long; the budget below bounds the lot.
 _SANDBOX_TIMEOUT_MS = int(os.environ.get("REPORTIT_SANDBOX_TIMEOUT_MS", "12000"))
 # Total seconds the whole batch of links may take. A scan someone is watching
@@ -423,15 +435,18 @@ async def _detonate_case(case, offline: bool, on_result=None):
         return _ABORTED
 
     results: list[dict] = []
+    reported = set()       # indexes of links that produced a real result
     aborted = False
-    try:
+    not_opened_because = "skipped"
+
+    async def stage():
         # One browser for the batch, a context per link: a browser per URL is
         # hundreds of MB each and OOMs the container.
         async with sandbox.browser_session() as browser:
 
             def make_job(url_info):
                 async def job():
-                    return await sandbox.detonate(
+                    return await sandbox.detonate_bounded(
                         url_info.url, timeout_ms=_SANDBOX_TIMEOUT_MS,
                         browser=browser)
                 return job
@@ -442,6 +457,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
 
             async def handle_result(index, res):
                 url_info = targets[index]
+                reported.add(index)
                 results.append(res)
                 finding = sandbox.sandbox_finding(res, url_info.defanged)
                 if finding:
@@ -450,23 +466,45 @@ async def _detonate_case(case, offline: bool, on_result=None):
                     return await on_result(url_info, res)
                 return True
 
-            finished, skipped, aborted = await sandbox.run_with_budget(
+            finished, skipped, stage_aborted = await sandbox.run_with_budget(
                 jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
+            return stage_aborted
 
-            # Links the budget cut off still get a result, so the person is
-            # told they were not opened instead of assuming they were checked.
-            if not aborted:
-                for index in skipped:
-                    url_info = targets[index]
-                    res = sandbox.skipped_result(url_info.url, url_info.domain)
-                    results.append(res)
-                    if on_result and not await on_result(url_info, res):
-                        aborted = True
-                        break
-    except Exception as e:
-        # No browser on this host, or it died mid-batch. The scan still has
-        # every non-sandbox finding, so finish it rather than failing.
-        logger.warning("sandbox stage unavailable: %s", e)
+    # Only one batch of links at a time, across every scan on this server.
+    got_slot = await sandbox.acquire_within(_DETONATION_GATE, _SANDBOX_QUEUE_WAIT_S)
+    if got_slot:
+        try:
+            # The backstop for the whole stage. run_with_budget bounds the
+            # pages, but starting the browser and shutting it down sit outside
+            # that, and a wedged browser must never be able to keep a scan
+            # from finishing.
+            aborted = await asyncio.wait_for(
+                stage(), timeout=_SANDBOX_BUDGET_S + _SANDBOX_STAGE_GRACE_S)
+        except asyncio.TimeoutError:
+            logger.warning("sandbox stage overran its limit; reporting what finished")
+        except Exception as e:
+            # No browser on this host, or it died mid-batch. The scan still
+            # has every non-sandbox finding, so finish it rather than failing.
+            logger.warning("sandbox stage unavailable: %s", e)
+            not_opened_because = "unavailable"
+        finally:
+            _DETONATION_GATE.release()
+
+    # Every link that did not produce a result still gets one, so the person
+    # is told it was not opened instead of assuming it was checked. This
+    # covers the budget running out, another scan holding the browser, and
+    # the browser being unusable.
+    if not aborted:
+        for index in range(len(targets)):
+            if index in reported:
+                continue
+            url_info = targets[index]
+            res = sandbox.skipped_result(
+                url_info.url, url_info.domain, not_opened_because)
+            results.append(res)
+            if on_result and not await on_result(url_info, res):
+                aborted = True
+                break
 
     if aborted:
         return _ABORTED

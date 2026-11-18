@@ -89,12 +89,19 @@ def _case_brief(case: dict) -> str:
     return "\n".join(lines)
 
 
+# Seconds to wait for the model. The SDK's own default is 10 minutes with two
+# retries, which turns one slow response into a scan that looks frozen for up
+# to half an hour. Giving up costs little: the caller falls back to the
+# heuristic verdict, and "Explain this case" retries on demand.
+API_TIMEOUT_S = 25.0
+
+
 def analyze_case(case: dict) -> dict:
     """Return the AI analyst's read of the case: {verdict, confidence,
     summary, actions}. The caller uses verdict/confidence as THE case's
     final verdict, not a second one shown alongside the heuristic score.
     Raises on API errors; the web layer maps those to friendly responses."""
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=0)
     # No thinking/effort params: Haiku 4.5 doesn't support them, and omitting
     # them keeps the call valid if REPORTIT_AI_MODEL is overridden upward.
     response = client.messages.create(

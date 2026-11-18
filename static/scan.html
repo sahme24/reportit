@@ -642,12 +642,12 @@ function setStep(name, state, note){
    as separate stream events and are deliberately not stored on the case. */
 let sandboxCards = [];
 
-/* "3 opened, 2 not opened (time limit)". Links the scan ran out of time for
+/* "3 opened, 2 not opened". Links the scan ran out of time for
    are counted apart from the opened ones, so the stage never claims it
    checked more than it did. */
 function sandboxNote(opened, skipped){
   let note = opened + " opened";
-  if (skipped) note += ", " + skipped + " not opened (time limit)";
+  if (skipped) note += ", " + skipped + " not opened";
   return note;
 }
 
@@ -673,7 +673,7 @@ function buildShot(d){
   if (d.screenshot) {
     frame = `<img src="data:image/jpeg;base64,${d.screenshot}" alt="Sandbox screenshot of ${esc(d.landed_on || d.domain)}" loading="lazy">`;
   } else if (d.error === "skipped") {
-    frame = "not opened: the scan's time limit was reached";
+    frame = "not opened: ran out of time, or the server was busy";
   } else if (d.error === "timeout") {
     frame = "page never finished loading";
   } else if (d.error) {
