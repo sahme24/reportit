@@ -294,8 +294,17 @@ _MAX_RAW_CHARS = 1_500_000
 # real browser page load, so cap the count, run a few at a time, and give any
 # single page a hard deadline.
 _SANDBOX_MAX_URLS = int(os.environ.get("REPORTIT_SANDBOX_MAX_URLS", "5"))
-_SANDBOX_CONCURRENCY = int(os.environ.get("REPORTIT_SANDBOX_CONCURRENCY", "3"))
-_SANDBOX_TIMEOUT_MS = int(os.environ.get("REPORTIT_SANDBOX_TIMEOUT_MS", "20000"))
+# 2, not 3. Measured on the 892 MB production VM, the same five links took
+# 28.5s at concurrency 1, 29.4s at 2 and 93s at 3: a third browser page tips
+# the box into swapping and everything slows down together.
+_SANDBOX_CONCURRENCY = int(os.environ.get("REPORTIT_SANDBOX_CONCURRENCY", "2"))
+# One page can't hold up the batch for long; the budget below bounds the lot.
+_SANDBOX_TIMEOUT_MS = int(os.environ.get("REPORTIT_SANDBOX_TIMEOUT_MS", "12000"))
+# Total seconds the whole batch of links may take. A scan someone is watching
+# on a phone has to finish while they are still looking at it: the log shows a
+# scan abandoned at 56s. Links still unopened at this point are reported as
+# skipped, never silently dropped.
+_SANDBOX_BUDGET_S = float(os.environ.get("REPORTIT_SANDBOX_BUDGET_S", "20"))
 # Base64 chars, ~= 400 KB of JPEG. Bigger screenshots are dropped, not cut.
 _SANDBOX_MAX_SHOT_B64 = 550_000
 
@@ -406,37 +415,54 @@ async def _detonate_case(case, offline: bool, on_result=None):
     if offline or not (sandbox.is_available() and case.urls):
         return []
 
-    targets = case.urls[:_SANDBOX_MAX_URLS]
-    if on_result and not await on_result(None, {"_starting": len(targets)}):
+    # Links with warning signs first: only a few get opened, and the time
+    # budget can trim that further (see sandbox.prioritize).
+    targets = sandbox.prioritize(case.urls)[:_SANDBOX_MAX_URLS]
+    if on_result and not await on_result(
+            None, {"_starting": len(targets), "_total": len(case.urls)}):
         return _ABORTED
 
     results: list[dict] = []
-    limiter = asyncio.Semaphore(_SANDBOX_CONCURRENCY)
     aborted = False
     try:
         # One browser for the batch, a context per link: a browser per URL is
         # hundreds of MB each and OOMs the container.
         async with sandbox.browser_session() as browser:
 
-            async def run_one(url_info):
-                async with limiter:
-                    return url_info, await sandbox.detonate(
+            def make_job(url_info):
+                async def job():
+                    return await sandbox.detonate(
                         url_info.url, timeout_ms=_SANDBOX_TIMEOUT_MS,
                         browser=browser)
+                return job
 
-            for coro in asyncio.as_completed([run_one(u) for u in targets]):
-                try:
-                    url_info, res = await coro
-                except Exception as e:
-                    logger.warning("detonation task failed: %s", e)
-                    continue
+            jobs = []
+            for url_info in targets:
+                jobs.append(make_job(url_info))
+
+            async def handle_result(index, res):
+                url_info = targets[index]
                 results.append(res)
                 finding = sandbox.sandbox_finding(res, url_info.defanged)
                 if finding:
                     case.findings.append(finding)
-                if on_result and not await on_result(url_info, res):
-                    aborted = True
-                    break
+                if on_result:
+                    return await on_result(url_info, res)
+                return True
+
+            finished, skipped, aborted = await sandbox.run_with_budget(
+                jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
+
+            # Links the budget cut off still get a result, so the person is
+            # told they were not opened instead of assuming they were checked.
+            if not aborted:
+                for index in skipped:
+                    url_info = targets[index]
+                    res = sandbox.skipped_result(url_info.url, url_info.domain)
+                    results.append(res)
+                    if on_result and not await on_result(url_info, res):
+                        aborted = True
+                        break
     except Exception as e:
         # No browser on this host, or it died mid-batch. The scan still has
         # every non-sandbox finding, so finish it rather than failing.
@@ -564,7 +590,8 @@ async def ws_scan(websocket: WebSocket,
     async def _emit_shot(url_info, res) -> bool:
         if url_info is None:      # batch is starting
             return await send("sandbox_starting",
-                              data={"url_count": res["_starting"]})
+                              data={"url_count": res["_starting"],
+                                    "total_links": res["_total"]})
         # A JPEG screenshot is ~40-150 KB of base64. Send it when it's
         # reasonable and drop it when it isn't -- never truncate, since a
         # sliced base64 string decodes to a broken image.

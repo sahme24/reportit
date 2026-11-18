@@ -101,6 +101,122 @@ def _blank_result() -> dict:
     }
 
 
+def skipped_result(url: str, domain: str) -> dict:
+    """The result for a link that was never opened because the scan ran out of
+    time. It is a real result rather than silence, so the person sees "not
+    opened" instead of assuming every link in their email was checked."""
+    if type(url) is not str:
+        raise ValueError("url must be a str, got " + type(url).__name__)
+    if type(domain) is not str:
+        raise ValueError("domain must be a str, got " + type(domain).__name__)
+    result = _blank_result()
+    result["url"] = url
+    result["landed_on"] = domain
+    result["error"] = "skipped"
+    return result
+
+
+def prioritize(urls: list) -> list:
+    """Put links with warning signs ahead of links with none.
+
+    Only a handful of links get opened, and the time budget can cut that
+    further. The order links appear in an email says nothing about which one
+    is dangerous: the logo, the social icons and the unsubscribe link come
+    first, and the phishing link is often the eighth. Worse, an attacker who
+    knows only the first five are opened can simply put five harmless links
+    in front of it. Flagged links go first; within each group the original
+    order is kept, so the result is predictable.
+    """
+    if type(urls) is not list:
+        raise ValueError("urls must be a list, got " + type(urls).__name__)
+    flagged = []
+    unflagged = []
+    for url_info in urls:
+        if len(url_info.flags) > 0:
+            flagged.append(url_info)
+        else:
+            unflagged.append(url_info)
+    return flagged + unflagged
+
+
+async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
+    """Run async jobs a few at a time, and stop waiting once the budget is spent.
+
+    Without a total limit, N slow links cost N times the per-link timeout, and
+    the person watching a phone screen has long since left. A per-link timeout
+    bounds one link; this bounds the whole batch.
+
+    jobs        a list of zero-argument async functions
+    concurrency how many may run at once
+    budget_s    seconds after which unfinished jobs are cancelled
+    on_done     optional async function called as on_done(index, value) when a
+                job finishes; returning False stops everything
+
+    Returns (finished, skipped, aborted):
+      finished  indexes of the jobs that completed, in completion order
+      skipped   indexes of jobs cancelled or never started (budget spent, or
+                on_done asked to stop)
+      aborted   True when on_done asked to stop
+    A job that raises is logged and appears in neither list.
+    """
+    if type(jobs) is not list:
+        raise ValueError("jobs must be a list, got " + type(jobs).__name__)
+    if type(concurrency) is not int or concurrency < 1:
+        raise ValueError("concurrency must be a whole number of at least 1, got "
+                         + repr(concurrency))
+    if type(budget_s) is not int and type(budget_s) is not float:
+        raise ValueError("budget_s must be a number of seconds, got " + repr(budget_s))
+    if budget_s <= 0:
+        raise ValueError("budget_s must be greater than 0, got " + repr(budget_s))
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + budget_s
+    limiter = asyncio.Semaphore(concurrency)
+
+    async def guarded(index):
+        # The slot is taken inside the task, so a task still waiting for one
+        # holds nothing and cancels instantly.
+        async with limiter:
+            return await jobs[index]()
+
+    index_of = {}
+    pending = set()
+    for index in range(len(jobs)):
+        task = asyncio.ensure_future(guarded(index))
+        index_of[task] = index
+        pending.add(task)
+
+    finished = []
+    aborted = False
+    while len(pending) > 0 and not aborted:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            break
+        done, pending = await asyncio.wait(
+            pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            index = index_of[task]
+            if task.exception() is not None:
+                logger.warning("job %d failed: %s", index, task.exception())
+                continue
+            finished.append(index)
+            if on_done is not None and not aborted:
+                keep_going = await on_done(index, task.result())
+                if keep_going is False:
+                    aborted = True
+
+    skipped = []
+    for task in pending:
+        task.cancel()
+        skipped.append(index_of[task])
+    skipped.sort()
+    if len(pending) > 0:
+        # Wait for the cancellations to land so each page closes its browser
+        # context before the shared browser is shut down underneath it.
+        await asyncio.gather(*pending, return_exceptions=True)
+    return finished, skipped, aborted
+
+
 async def _observe_page(page) -> dict:
     """Read the loaded page. Pure observation -- no scoring here."""
     out = {

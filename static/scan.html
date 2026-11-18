@@ -278,6 +278,10 @@
         <li class="step" data-step="sandbox"><i></i><span class="step-name">Opening links in a sandbox</span><span class="step-note"></span></li>
         <li class="step" data-step="ai"><i></i><span class="step-name">Writing the verdict</span><span class="step-note"></span></li>
       </ol>
+      <p id="slowHint" class="hidden" style="margin:14px 0 0;font-size:12.5px;line-height:1.6;color:var(--dim);">
+        Still working. Opening links in a sandbox usually takes 15 to 30
+        seconds. You can leave this page open.
+      </p>
       <div id="shotList" class="shots"></div>
     </div>
   </div>
@@ -638,7 +642,17 @@ function setStep(name, state, note){
    as separate stream events and are deliberately not stored on the case. */
 let sandboxCards = [];
 
+/* "3 opened, 2 not opened (time limit)". Links the scan ran out of time for
+   are counted apart from the opened ones, so the stage never claims it
+   checked more than it did. */
+function sandboxNote(opened, skipped){
+  let note = opened + " opened";
+  if (skipped) note += ", " + skipped + " not opened (time limit)";
+  return note;
+}
+
 function resetProgress(){
+  $("slowHint").classList.add("hidden");
   ["parse", "urls", "rep", "sandbox", "ai"].forEach(s => setStep(s, null, ""));
   $("shotList").innerHTML = "";
   $("sandboxShots").innerHTML = "";
@@ -658,6 +672,8 @@ function buildShot(d){
   let frame;
   if (d.screenshot) {
     frame = `<img src="data:image/jpeg;base64,${d.screenshot}" alt="Sandbox screenshot of ${esc(d.landed_on || d.domain)}" loading="lazy">`;
+  } else if (d.error === "skipped") {
+    frame = "not opened: the scan's time limit was reached";
   } else if (d.error === "timeout") {
     frame = "page never finished loading";
   } else if (d.error) {
@@ -711,9 +727,13 @@ function runScan(payload){
     // scan failed", which is what tells the caller to retry over plain HTTP.
     // Declared before the constructor because a blocked upgrade can throw
     // synchronously as well as failing asynchronously.
+    let sawAnyMessage = false;
     const transportError = () => {
       const err = new Error("Live progress isn't available here.");
       err.transport = true;
+      // True when the socket worked and then died partway through, which on
+      // a phone usually means the network changed or the screen locked.
+      err.interrupted = sawAnyMessage;
       return err;
     };
 
@@ -726,21 +746,16 @@ function runScan(payload){
       return;
     }
 
-    let settled = false, sawResult = false, sandboxSeen = 0;
+    let settled = false, sawResult = false;
+    let sandboxSeen = 0, sandboxSkipped = 0;
     const finish = (fn, arg) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      clearInterval(ticker);
       try { ws.close(); } catch {}
       fn(arg);
     };
 
-    const started = Date.now();
-    const ticker = setInterval(() => {
-      $("progressElapsed").textContent =
-        ((Date.now() - started) / 1000).toFixed(1) + "s";
-    }, 100);
     const timer = setTimeout(
       () => finish(reject, new Error("The scan took too long and was stopped.")),
       300000);
@@ -753,6 +768,7 @@ function runScan(payload){
     ws.onmessage = (event) => {
       let msg;
       try { msg = JSON.parse(event.data); } catch { return; }
+      sawAnyMessage = true;
       const d = msg.data || {};
 
       switch (msg.type) {
@@ -778,12 +794,14 @@ function runScan(payload){
           break;
 
         case "sandbox_starting":
-          setStep("sandbox", "run", `opening ${d.url_count}`);
+          setStep("sandbox", "run", d.total_links > d.url_count
+            ? `opening ${d.url_count} of ${d.total_links}`
+            : `opening ${d.url_count}`);
           break;
 
         case "sandbox_url_result":
-          sandboxSeen++;
-          setStep("sandbox", "run", `${sandboxSeen} opened`);
+          if (d.error === "skipped") sandboxSkipped++; else sandboxSeen++;
+          setStep("sandbox", "run", sandboxNote(sandboxSeen, sandboxSkipped));
           addShot(d);
           break;
 
@@ -792,8 +810,9 @@ function runScan(payload){
           // installed, so say that instead of leaving the row spinning.
           if (!stepEl("sandbox").classList.contains("done") &&
               !stepEl("sandbox").classList.contains("skip")) {
-            setStep("sandbox", sandboxSeen ? "done" : "skip",
-                    sandboxSeen ? `${sandboxSeen} opened` : "not available");
+            const any = sandboxSeen + sandboxSkipped > 0;
+            setStep("sandbox", any ? "done" : "skip",
+                    any ? sandboxNote(sandboxSeen, sandboxSkipped) : "not available");
           }
           setStep("rep", "done");
           setStep("ai", d.enabled ? "run" : "skip",
@@ -832,8 +851,13 @@ function runScan(payload){
 /* Fallback for environments that won't carry a websocket (Firebase Hosting
    rewrites and some corporate proxies drop the upgrade). Same scan, same
    result -- the stages just can't report as they go. */
-async function runScanOverHttp(payload){
-  setStep("parse", "run", "live progress unavailable");
+async function runScanOverHttp(payload, interrupted){
+  // The fallback restarts the scan from the beginning, so a dropped connection
+  // is named as such rather than blamed on the network not supporting live
+  // progress, and nothing here pretends the earlier work carried over.
+  setStep("parse", "run", interrupted
+    ? "connection dropped, starting again"
+    : "live progress unavailable");
   const r = await fetch("/api/scan", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -852,7 +876,9 @@ async function runScanOverHttp(payload){
   // missing, so the results arrive in one go at the end.
   const shots = data.sandbox_screenshots || [];
   if (data.sandbox && data.sandbox.length) {
-    setStep("sandbox", "done", `${data.sandbox.length} opened`);
+    let opened = 0, skipped = 0;
+    data.sandbox.forEach(item => { if (item.error === "skipped") skipped++; else opened++; });
+    setStep("sandbox", "done", sandboxNote(opened, skipped));
     const byHost = Object.fromEntries(shots.map(s => [s.landed_on, s.screenshot]));
     data.sandbox.forEach(s => addShot({
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
@@ -883,6 +909,16 @@ $("analyze").onclick = async () => {
   resetProgress();
   $("progressPanel").classList.remove("hidden");
 
+  // Owned here rather than by the websocket runner: when the connection
+  // dropped, the runner's timer stopped with it and the page sat on a frozen
+  // "16.2s" through the whole HTTP retry, which looked exactly like a hang.
+  const started = Date.now();
+  const ticker = setInterval(() => {
+    const seconds = (Date.now() - started) / 1000;
+    $("progressElapsed").textContent = seconds.toFixed(1) + "s";
+    if (seconds > 15) $("slowHint").classList.remove("hidden");
+  }, 100);
+
   const payload = {
     raw,
     offline: $("offline").checked,
@@ -895,7 +931,7 @@ $("analyze").onclick = async () => {
       currentCase = await runScan(payload);
     } catch (e) {
       if (!e.transport) throw e;
-      currentCase = await runScanOverHttp(payload);
+      currentCase = await runScanOverHttp(payload, e.interrupted);
       if (!currentCase) return;   // redirected to login
     }
     $("progressPanel").classList.add("hidden");
@@ -910,6 +946,8 @@ $("analyze").onclick = async () => {
     $("intake").classList.remove("hidden");
     $("error").textContent = e.message;
   } finally {
+    clearInterval(ticker);
+    $("slowHint").classList.add("hidden");
     btn.disabled = false;
     btn.textContent = label;
   }

@@ -151,5 +151,7 @@ natively, so live scan progress works on this setup — something that was
 never possible on the old domain.
 
 **Memory.** Each scan opens a real browser. On the 24 GB shape that's a
-non-issue; `REPORTIT_SANDBOX_CONCURRENCY` (default 3) caps how many pages
-open at once if you ever need to tighten it.
+non-issue; `REPORTIT_SANDBOX_CONCURRENCY` (default 2) caps how many pages
+open at once. On a 1 GB VM keep it at 2 or below: at 3 the same scan
+measured three times slower, because the box starts swapping. If you size
+up the VM, raise it and `REPORTIT_SANDBOX_BUDGET_S` together.

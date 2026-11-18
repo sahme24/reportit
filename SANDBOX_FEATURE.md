@@ -97,8 +97,18 @@ Both matter, and for different reasons:
 |---|---|---|
 | `REPORTIT_SANDBOX` | `on` | `off` disables detonation entirely |
 | `REPORTIT_SANDBOX_MAX_URLS` | `5` | links detonated per scan |
-| `REPORTIT_SANDBOX_CONCURRENCY` | `3` | pages open at once |
-| `REPORTIT_SANDBOX_TIMEOUT_MS` | `20000` | deadline per page |
+| `REPORTIT_SANDBOX_CONCURRENCY` | `2` | pages open at once |
+| `REPORTIT_SANDBOX_TIMEOUT_MS` | `12000` | deadline per page |
+| `REPORTIT_SANDBOX_BUDGET_S` | `20` | total seconds for the whole batch of links |
+
+**Why these numbers.** Measured on the 892 MB / 2 vCPU production VM, the
+same five links took 28.5s opened one at a time, 29.4s two at a time and
+93s three at a time: a third browser page tips the box into swapping, so
+more concurrency made it slower, not faster. The budget exists because a
+per-page timeout only bounds one link: five slow links still cost five
+timeouts, and a scan watched on a phone was abandoned at 56s. When the
+budget runs out the remaining links are reported as *not opened* rather
+than dropped, and links with warning signs are opened first.
 
 ---
 
