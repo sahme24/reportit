@@ -11,11 +11,32 @@
 #   docker compose --env-file ../.env up -d --build
 
 services:
+  # The image runs as an unprivileged user (uid 10001). The data volume was
+  # created while the app still ran as root, so its files are owned by root
+  # and that user cannot write to them: the database goes read-only and
+  # sign-in fails with "attempt to write a readonly database". A named volume
+  # is only given the image's ownership when it is first created, so an
+  # existing one has to be fixed by hand, and forgetting is easy.
+  #
+  # This one-shot container does it on every start, as root, and exits. It is
+  # a no-op once the ownership is right. Safe to run while the app still runs
+  # as root too: root can read and write files owned by anyone.
+  volume-permissions:
+    image: busybox:1.36
+    user: "0:0"
+    command: ["sh", "-c", "chown -R 10001:10001 /data"]
+    volumes:
+      - catphish-data:/data
+    restart: "no"
+
   app:
     build:
       context: ..
       dockerfile: Dockerfile
     restart: unless-stopped
+    depends_on:
+      volume-permissions:
+        condition: service_completed_successfully
     env_file:
       - ../.env
     environment:
