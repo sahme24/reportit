@@ -144,7 +144,13 @@ just without the AI portion.
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
-# REPORTIT_AI_MODEL=claude-haiku-4-5   # default
+# REPORTIT_AI_MODEL=claude-sonnet-5-5  # default, used for normal scans
+# REPORTIT_AI_EFFORT=high              # default
+# REPORTIT_AI_FALLBACK_MODEL=claude-sonnet-5  # must suit the model above
+# REPORTIT_AGENT_MODEL=claude-sonnet-5-5      # deep investigation agent
+# REPORTIT_AGENT_EFFORT=high
+# REPORTIT_AGENT_API_KEY=sk-ant-...    # optional separate key for the agent
+# REPORTIT_DEEP_DAILY_LIMIT=2          # deep investigations per user, rolling 24h
 # REPORTIT_AI_DAILY_LIMIT=3            # per user, rolling 24h
 ```
 

@@ -20,25 +20,29 @@ import anthropic
 from .scanner import _verdict
 from .urlscan import defang_text
 
-# Claude Opus 5.5 by default. Haiku 4.5 was cheap, but it mostly echoed the
+# Claude Sonnet 5.5 by default. Haiku 4.5 was cheap, but it mostly echoed the
 # heuristic findings back: a clean Uber Eats promo came out SUSPICIOUS
 # because it trusted "redirects to a different site" instead of noticing the
 # link landed on uber.com. Telling a promo from a scam is the judgement this
-# tool exists for. Override with REPORTIT_AI_MODEL; it must be a current
-# model that accepts `effort` (Haiku 4.5 does not).
-_MODEL = os.environ.get("REPORTIT_AI_MODEL", "claude-opus-5-5")
+# tool exists for. Sonnet 5.5 at high effort makes that call well at a
+# fraction of Opus's price. Override with REPORTIT_AI_MODEL; it must be a
+# current model that accepts `effort` (Haiku 4.5 does not).
+_MODEL = os.environ.get("REPORTIT_AI_MODEL", "claude-sonnet-5-5")
 
-# "low" keeps a scan's AI stage to roughly 10-20 seconds, which matters
-# because people watch scans on their phones. The evidence is already
-# gathered, so the model is weighing it, not researching. Raise to
-# "medium" with REPORTIT_AI_EFFORT if the VM's users can wait longer.
-_EFFORT = os.environ.get("REPORTIT_AI_EFFORT", "low")
+# "high" gives the model room to weigh conflicting evidence (a real brand's
+# link inside a scam script, say) instead of going with the first signal.
+# It is slower than "low", so lower it with REPORTIT_AI_EFFORT if scans on
+# phones start to feel sluggish.
+_EFFORT = os.environ.get("REPORTIT_AI_EFFORT", "high")
 
-# If Opus 5.5's safety filter declines a case (phishing kits can trip it),
-# the API re-runs the same request on Opus 4.8 inside the same call instead
-# of returning nothing.
+# If the model's safety filter declines a case (phishing kits can trip
+# it), the API re-runs the same request on this model inside the same call
+# instead of returning nothing. Each model only accepts certain backups:
+# Sonnet 5.5 accepts Sonnet 5, and naming any other model makes every
+# request fail. Change this together with REPORTIT_AI_MODEL (Opus 5.5
+# would take claude-opus-4-8).
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
-_FALLBACK_MODEL = "claude-opus-4-8"
+_FALLBACK_MODEL = os.environ.get("REPORTIT_AI_FALLBACK_MODEL", "claude-sonnet-5")
 
 # Seconds to wait for the model. The SDK's own default is 10 minutes with
 # retries, which turns one slow response into a scan that looks frozen.
@@ -333,8 +337,8 @@ def analyze_case(case: dict) -> dict:
     content += _screenshot_blocks(case)
 
     client = anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=0)
-    # No `thinking` parameter: Opus 5.5 always thinks adaptively, and
-    # effort is the control for how much.
+    # No `thinking` parameter: current models think adaptively by default,
+    # and effort is the control for how much.
     response = client.beta.messages.create(
         model=_MODEL,
         max_tokens=16000,

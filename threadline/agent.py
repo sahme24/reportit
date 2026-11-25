@@ -33,12 +33,14 @@ import anthropic
 from . import ai, redirects, reputation
 from .urlscan import _registered_domain, _safe_urlparse, defang_text, refang
 
-_MODEL = os.environ.get("REPORTIT_AGENT_MODEL", "claude-opus-5-5")
+# The same model as the quick review, so a deep investigation never
+# disagrees with it just because a different model is judging. Its backup
+# model is ai._FALLBACK_MODEL, which has to suit this model too.
+_MODEL = os.environ.get("REPORTIT_AGENT_MODEL", "claude-sonnet-5-5")
 
-# "medium" rather than the quick review's "low": the person chose to wait
-# for a deeper look, and deciding what to check next is the part that
-# benefits from more thought.
-_EFFORT = os.environ.get("REPORTIT_AGENT_EFFORT", "medium")
+# "high": the person chose to wait for a deeper look, and deciding what to
+# check next is the part that benefits from more thought.
+_EFFORT = os.environ.get("REPORTIT_AGENT_EFFORT", "high")
 
 # The most tools the agent may call in one investigation. Each call can
 # open a real browser on the server, so this bounds both time and memory.
