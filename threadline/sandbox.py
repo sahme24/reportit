@@ -20,7 +20,7 @@ import os
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from .auth import URGENCY_PHRASES
-from .models import BAD, WARN, Finding
+from .models import BAD, INFO, OK, WARN, ChainNode, Finding
 from .redirects import PRIVATE, host_problem
 from .urlscan import SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse
 
@@ -586,6 +586,99 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None) -> d
 
 # Back-compat alias for the original name.
 sandbox_analyze_url = detonate
+
+
+_LEVEL_RANK = {"malicious": 2, "suspicious": 1, "none": 0}
+
+
+def _clip(text: str, limit: int) -> str:
+    # Chain captions are one short mono line under each step.
+    if len(text) <= limit:
+        return text
+    return text[:limit - 1] + "…"
+
+
+def chain_after_detonation(chain: list, results: list) -> list:
+    """The attack chain, with its Redirect and Landing Page steps rewritten
+    from what the sandbox actually saw.
+
+    The chain is built before any link is opened, so those two steps could
+    only ever say "not traced" and "not visited", even on a scan that had
+    just followed the link and screenshotted where it landed. Every other
+    step is returned unchanged.
+
+    The step shown is the worst page that loaded: if one of three links is a
+    credential trap, that is the one the chain should describe.
+    """
+    if type(chain) is not list:
+        raise ValueError("chain must be a list, got " + type(chain).__name__)
+    if type(results) is not list:
+        raise ValueError("results must be a list, got " + type(results).__name__)
+
+    worst = None
+    any_failed = False
+    for res in results:
+        if type(res) is not dict:
+            raise ValueError("each result must be a dict, got " + type(res).__name__)
+        error = res.get("error", "")
+        if error:
+            # "skipped" and "unavailable" mean the link was never tried;
+            # anything else means it was tried and the page didn't load.
+            if error != "skipped" and error != "unavailable":
+                any_failed = True
+            continue
+        if worst is None:
+            worst = res
+            continue
+        rank = _LEVEL_RANK.get(res.get("threat_level", "none"), 0)
+        worst_rank = _LEVEL_RANK.get(worst.get("threat_level", "none"), 0)
+        if rank > worst_rank:
+            worst = res
+
+    updated = []
+    for node in chain:
+        if node.label == "Redirect":
+            updated.append(_redirect_node(worst))
+        elif node.label == "Landing Page":
+            updated.append(_landing_node(node, worst, any_failed))
+        else:
+            updated.append(node)
+    return updated
+
+
+def _redirect_node(worst: dict | None) -> ChainNode:
+    if worst is None:
+        return ChainNode("Redirect", "not followed", INFO)
+    level = worst.get("threat_level", "none")
+    if worst.get("cross_domain"):
+        # Leaving the original site is normal for tracked newsletter links,
+        # so it is only coloured when the page it led to was itself flagged.
+        sev = INFO
+        if level == "malicious":
+            sev = BAD
+        elif level == "suspicious":
+            sev = WARN
+        return ChainNode("Redirect", _clip("to " + worst.get("landed_on", ""), 22), sev)
+    if worst.get("redirects"):
+        return ChainNode("Redirect", "same site", OK)
+    return ChainNode("Redirect", "none", OK)
+
+
+def _landing_node(before: ChainNode, worst: dict | None, any_failed: bool) -> ChainNode:
+    if worst is None:
+        # Nothing loaded. A "suspected phish" worked out from the link itself
+        # is still the best information there is, so it stays.
+        if before.severity == BAD:
+            return before
+        if any_failed:
+            return ChainNode("Landing Page", "couldn't load", INFO)
+        return ChainNode("Landing Page", "not opened", INFO)
+    level = worst.get("threat_level", "none")
+    if level == "malicious":
+        return ChainNode("Landing Page", "credential trap", BAD)
+    if level == "suspicious":
+        return ChainNode("Landing Page", "suspicious page", WARN)
+    return ChainNode("Landing Page", "nothing flagged", OK)
 
 
 def sandbox_finding(result: dict, url: str) -> Finding | None:

@@ -148,7 +148,16 @@ def _build_chain(email: ParsedEmail, urls: list[UrlInfo],
                     (("spf", email.spf), ("dkim", email.dkim),
                      ("dmarc", email.dmarc))
                     if r in ("fail", "softfail", "permerror")]
-    if not failed_mechs:
+    # "Nothing failed" is not the same as "passed". A pasted body with no
+    # headers has every result "unknown", and showing a green "pass" there
+    # told the user the sender was verified when nothing was checked.
+    passed = 0
+    for result in (email.spf, email.dkim, email.dmarc):
+        if result == "pass":
+            passed += 1
+    if not failed_mechs and passed == 0:
+        chain.append(ChainNode("Auth Check", "no results", INFO))
+    elif not failed_mechs:
         chain.append(ChainNode("Auth Check", "pass", OK))
     elif email.forwarded or email.auth_earlier_pass:
         chain.append(ChainNode("Auth Check", "fail (forwarded)", INFO))
@@ -168,7 +177,9 @@ def _build_chain(email: ParsedEmail, urls: list[UrlInfo],
         sub = (path + ("?" + query if query else ""))[:22] or worst.domain
         chain.append(ChainNode("Embedded Link", sub, link_sev))
         chain.append(ChainNode("Redirect", "not traced", INFO))
-        # We never visit links, so the landing page is inferred, not observed.
+        # No link has been opened yet at this point, so these two steps are
+        # placeholders inferred from the link itself. When the sandbox runs,
+        # sandbox.chain_after_detonation rewrites them from what it saw.
         chain.append(ChainNode("Landing Page",
                                "suspected phish" if link_sev == BAD else "not visited",
                                link_sev if link_sev == BAD else INFO))

@@ -7,10 +7,11 @@ cancellation actually happens and not just that a function was called.
 import asyncio
 import time
 
-from threadline.models import UrlInfo
+from threadline.models import BAD, INFO, OK, WARN, ChainNode, UrlInfo
 from threadline import ai
-from threadline.sandbox import (_bounded, acquire_within, prioritize, run_with_budget,
-                                sandbox_finding, skipped_result)
+from threadline.sandbox import (_bounded, acquire_within, chain_after_detonation,
+                                prioritize, run_with_budget, sandbox_finding,
+                                skipped_result)
 
 
 def make_url(name, flags):
@@ -457,3 +458,98 @@ def test_sandbox_browser_never_contacts_a_private_address():
     assert result["screenshot"] is None
     assert result["error"].startswith("blocked")
     assert result["blocked_hosts"] == ["127.0.0.1"]
+
+
+# --------------------------------------------------------------------------
+# chain_after_detonation: the attack chain describes what the sandbox saw
+# --------------------------------------------------------------------------
+
+def email_chain():
+    return [ChainNode("Sender", "spoofed", BAD),
+            ChainNode("Auth Check", "pass", OK),
+            ChainNode("Embedded Link", "reset", WARN),
+            ChainNode("Redirect", "not traced", INFO),
+            ChainNode("Landing Page", "not visited", INFO)]
+
+
+def page(landed_on, level="none", cross_domain=False, redirects=None, error=""):
+    result = skipped_result("https://" + landed_on, landed_on)
+    result["error"] = error
+    result["threat_level"] = level
+    result["cross_domain"] = cross_domain
+    result["redirects"] = redirects or []
+    return result
+
+
+def test_chain_shows_where_a_redirect_actually_landed():
+    # The bug this fixes: a scan that followed a link and screenshotted the
+    # landing page still told the user "Redirect: not traced".
+    chain = chain_after_detonation(email_chain(), [page("evil.example", "malicious", True)])
+    assert chain[3].sub == "to evil.example"
+    assert chain[3].severity == BAD
+    assert chain[4].sub == "credential trap"
+    assert chain[4].severity == BAD
+
+
+def test_chain_does_not_colour_a_normal_tracked_link():
+    # Newsletter links bounce through a click tracker to the real site. That
+    # hop is normal, so it must not paint the chain amber on a clean email.
+    chain = chain_after_detonation(email_chain(), [page("ubereats.com", "none", True)])
+    assert chain[3].severity == INFO
+    assert chain[4].sub == "nothing flagged"
+    assert chain[4].severity == OK
+
+
+def test_chain_describes_the_worst_page_not_the_first():
+    # With one clean link and one credential trap, describing the clean one
+    # would hide the very thing the user needs to see.
+    results = [page("good.example"), page("trap.example", "malicious", True)]
+    chain = chain_after_detonation(email_chain(), results)
+    assert chain[3].sub == "to trap.example"
+    assert chain[4].sub == "credential trap"
+
+
+def test_chain_says_when_no_page_loaded():
+    # A link that errored was not checked; "nothing flagged" there would be
+    # a false all-clear.
+    chain = chain_after_detonation(email_chain(), [page("dead.example", error="net::ERR")])
+    assert chain[3].sub == "not followed"
+    assert chain[4].sub == "couldn't load"
+
+
+def test_chain_keeps_a_suspected_phish_when_nothing_loaded():
+    # Phish sites are often taken down within hours. If the page won't load,
+    # the suspicion worked out from the link itself is still the best
+    # evidence and must not be downgraded to a neutral "couldn't load".
+    chain = email_chain()
+    chain[4] = ChainNode("Landing Page", "suspected phish", BAD)
+    updated = chain_after_detonation(chain, [page("gone.example", error="timeout")])
+    assert updated[4].sub == "suspected phish"
+    assert updated[4].severity == BAD
+
+
+def test_chain_leaves_other_steps_alone():
+    # Only the two link steps come from the sandbox; sender and auth results
+    # came from the headers and must survive untouched.
+    chain = chain_after_detonation(email_chain(), [page("a.example")])
+    assert chain[0].sub == "spoofed"
+    assert chain[1].sub == "pass"
+    assert len(chain) == 5
+
+
+def test_chain_shortens_a_long_landing_domain():
+    # The caption sits under a small step marker; a long hostname would push
+    # the whole chain row sideways on a phone.
+    chain = chain_after_detonation(email_chain(), [page("a" * 40 + ".example", cross_domain=True)])
+    assert len(chain[3].sub) == 22
+
+
+def test_chain_rejects_bad_input():
+    # A None here would otherwise surface as an AttributeError deep inside
+    # the scan, far from the caller that passed it.
+    raised = False
+    try:
+        chain_after_detonation(email_chain(), None)
+    except ValueError:
+        raised = True
+    assert raised

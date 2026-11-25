@@ -23,11 +23,13 @@ from fastapi import (Cookie, Depends, FastAPI, HTTPException, Request,
                      Response, WebSocket, WebSocketDisconnect)
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from typing import Literal
+
 from pydantic import BaseModel
 
 from threadline import ai, db, redirects, sandbox
 from threadline.advice import advice_for
-from threadline.models import OK, WARN, Finding
+from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.report import markdown_report
 from threadline.reputation import load_dotenv
 from threadline.scanner import _SEV_ORDER, _verdict, scan
@@ -118,6 +120,13 @@ async def security_headers(request: Request, call_next):
     # whole class outright rather than trusting each one's defaults.
     if request.url.path.startswith(("/api/", "/auth/")):
         h["Cache-Control"] = "no-store"
+    else:
+        # Pages and /static had no Cache-Control at all, so browsers guessed
+        # a lifetime from Last-Modified and could serve last week's CSS with
+        # today's HTML after a deploy. no-cache still caches, but checks the
+        # ETag first: a tiny 304 when nothing changed, the new file when it
+        # did.
+        h.setdefault("Cache-Control", "no-cache")
     return response
 
 
@@ -241,7 +250,9 @@ def api_me(user: dict | None = Depends(current_user)) -> dict:
 class ScanRequest(BaseModel):
     raw: str
     offline: bool = False
-    kind: str = "email"    # email | sms
+    # Anything else used to be scanned silently as an email; a typo in a
+    # client should get a 422 that names the field instead.
+    kind: Literal["email", "sms"] = "email"
     sender: str = ""       # SMS sender number/address (sms only)
 
 
@@ -538,6 +549,9 @@ async def _detonate_case(case, offline: bool, on_result=None):
         case.score = min(sum(f.weight for f in case.findings), 100)
         case.verdict, case.confidence = _verdict(case.score)
         case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+        # The chain was drawn before any link was opened; now it can say
+        # where the link really went.
+        case.chain = sandbox.chain_after_detonation(case.chain, results)
     return results
 
 
@@ -570,10 +584,26 @@ async def ws_scan(websocket: WebSocket,
     except (WebSocketDisconnect, ValueError):
         return
 
+    if type(req) is not dict:
+        await send("error", message="Send the scan request as a JSON object.")
+        await websocket.close()
+        return
     raw = (req.get("raw") or "")
     kind = req.get("kind") or "email"
     offline = bool(req.get("offline"))
     sender = req.get("sender") or ""
+
+    # The POST endpoint gets these checks from its pydantic model; this one
+    # reads raw JSON, so it has to make them itself. A number in "raw" used
+    # to crash the handler on .strip() and drop the socket with no message.
+    if type(raw) is not str or type(sender) is not str:
+        await send("error", message="The message and sender must be text.")
+        await websocket.close()
+        return
+    if kind != "email" and kind != "sms":
+        await send("error", message="Choose email or sms.")
+        await websocket.close()
+        return
 
     if not raw.strip():
         await send("error", message="Paste a message first.")
@@ -765,14 +795,17 @@ def api_explain(req: ExplainRequest, user: dict = Depends(require_user)) -> dict
     if type(heuristic) is not int or heuristic < 0 or heuristic > 100:
         raise HTTPException(status_code=400,
                             detail="The case is missing its 0-100 score.")
+    # Rebuilt before the AI call so a malformed case is a 400 about the
+    # case, not a 502 blaming the AI.
+    try:
+        case = case_from_dict(req.case)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
     try:
         opinion = ai.analyze_case(req.case)
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
         shown = ai.apply_opinion(heuristic, opinion)
-        return {"score": shown["score"], "verdict": shown["verdict"],
-                "confidence": shown["confidence"],
-                "summary": opinion["summary"], "actions": opinion["actions"]}
     except ValueError:
         raise HTTPException(status_code=502,
                             detail="The AI analyst gave an unusable answer. "
@@ -788,6 +821,23 @@ def api_explain(req: ExplainRequest, user: dict = Depends(require_user)) -> dict
         raise HTTPException(status_code=502,
                             detail="Couldn't reach the AI analyst. Check the "
                                    "server's network connection.")
+
+    # Everything downstream of the score has to follow it, as on a fresh
+    # scan: the advice list, the exported report, and the history row.
+    # Before this, a retry changed only the badge, so the downloaded report
+    # still carried the old score and no AI summary.
+    case.score = shown["score"]
+    case.verdict = shown["verdict"]
+    case.confidence = shown["confidence"]
+    case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+    report = markdown_report(case, reporter=user, ai_summary=opinion["summary"])
+    db.update_scan_result(user["id"], case.case_id, case.verdict,
+                          case.confidence, case.score)
+    return {"score": case.score, "verdict": case.verdict,
+            "confidence": case.confidence,
+            "summary": opinion["summary"], "actions": opinion["actions"],
+            "recommendations": case.recommendations,
+            "report_markdown": report}
 
 
 @app.get("/api/stats")

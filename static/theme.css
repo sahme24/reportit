@@ -149,7 +149,11 @@ body{
   --bg-glow:radial-gradient(1100px 480px at 50% -120px, rgba(227,138,46,0.07), transparent 60%);
 }
 .wrap{max-width:1160px;margin:0 auto;padding:0 28px;}
-.page{padding:32px 0 72px;}
+/* Top and bottom only. The shorthand used to set the sides to 0 as well,
+   and since every page is "wrap page", that wiped out .wrap's gutter: the
+   scanner, history and dashboard touched the screen edges at every width
+   between the phone breakpoint and the 1160px max-width. */
+.page{padding-top:32px;padding-bottom:72px;}
 a{color:var(--primary);text-decoration:none;transition:color 0.15s var(--ease);}
 a:hover{text-decoration:underline;}
 

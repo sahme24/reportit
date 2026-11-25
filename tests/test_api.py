@@ -178,18 +178,59 @@ def test_explain_retry_does_not_spend_quota(monkeypatch):
         "risk_score": 90, "confidence": "HIGH",
         "summary": "stub", "actions": []})
 
-    payload = {"case": {"verdict": "MALICIOUS", "score": 80}}
     # No scan yet -> nothing to retry.
-    assert c.post("/api/explain", json=payload).status_code == 400
+    early = {"case": {"verdict": "MALICIOUS", "score": 80}}
+    assert c.post("/api/explain", json=early).status_code == 400
 
     raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
-    assert c.post("/api/scan", json={"raw": raw}).status_code == 200
+    scanned = c.post("/api/scan", json={"raw": raw})
+    assert scanned.status_code == 200
+    payload = {"case": scanned.json()}
 
     # Retries after a real scan are unmetered, even past the daily limit.
     responses = [c.post("/api/explain", json=payload)
                  for _ in range(app_module._AI_DAILY_LIMIT + 2)]
     assert all(r.status_code == 200 for r in responses)
     assert all("uses_left" not in r.json() for r in responses)
+
+
+def test_explain_retry_updates_the_report_and_history(monkeypatch):
+    # Before the fix a retry changed only the badge: the report a person
+    # downloads to send to their bank still said the old score, with no AI
+    # summary, and Case History disagreed with the screen.
+    c = _signed_in_client()
+    raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
+    scanned = c.post("/api/scan", json={"raw": raw, "offline": True}).json()
+
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.db, "ai_usage", lambda user_id: (1, None))
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
+        "risk_score": 97, "confidence": "HIGH",
+        "summary": "Retry summary text", "actions": ["Delete it"]})
+    r = c.post("/api/explain", json={"case": scanned})
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["score"] == 97
+    assert "97/100" in body["report_markdown"]
+    assert "Retry summary text" in body["report_markdown"]
+    assert len(body["recommendations"]) > 0
+    newest = c.get("/api/history").json()["scans"][0]
+    assert newest["score"] == 97
+
+
+def test_explain_rejects_a_malformed_case(monkeypatch):
+    # A case missing its findings can't produce a report. That is the
+    # caller's mistake, so it must be a 400 about the case and must not
+    # spend an AI call or blame the AI with a 502.
+    c = _signed_in_client()
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.db, "ai_usage", lambda user_id: (1, None))
+    calls = []
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: calls.append(case))
+    r = c.post("/api/explain", json={"case": {"verdict": "MALICIOUS", "score": 80}})
+    assert r.status_code == 400
+    assert calls == []
 
 
 def test_personal_dashboard_stats():
@@ -220,6 +261,14 @@ def test_api_responses_are_never_cacheable():
     # person is a cross-user data leak. Every /api/ response must opt out.
     for path in ("/api/me", "/api/stats", "/api/config"):
         assert client.get(path).headers["Cache-Control"] == "no-store", path
+
+
+def test_pages_and_static_files_revalidate():
+    # With no Cache-Control a browser guesses how long to keep a file, so
+    # after a deploy a returning visitor could get the new HTML with the old
+    # stylesheet and a broken layout. no-cache makes it check first.
+    for path in ("/", "/static/theme.css", "/static/shared.js"):
+        assert client.get(path).headers["Cache-Control"] == "no-cache", path
 
 
 def test_oversized_scan_rejected():
@@ -428,6 +477,37 @@ def test_ws_scan_rejects_oversized_input():
         msg = ws.receive_json()
     assert msg["type"] == "error"
     assert "too large" in msg["message"]
+
+
+def test_scan_rejects_an_unknown_kind():
+    # "fax" used to be scanned silently as an email, so a client bug would
+    # get a confident verdict for the wrong kind of message instead of an
+    # error that names the field.
+    c = _signed_in_client()
+    r = c.post("/api/scan", json={"raw": "hi", "kind": "fax", "offline": True})
+    assert r.status_code == 422
+
+
+def test_ws_scan_rejects_non_text_input():
+    # The socket reads raw JSON with no model in front of it. A number in
+    # "raw" crashed the handler on .strip() and dropped the connection with
+    # no message; the user must get a readable error instead.
+    c = _signed_in_client()
+    with c.websocket_connect("/ws/scan") as ws:
+        ws.send_json({"raw": 12345, "offline": True})
+        msg = ws.receive_json()
+    assert msg["type"] == "error"
+    assert "text" in msg["message"]
+
+
+def test_ws_scan_rejects_an_unknown_kind():
+    # Same rule as the POST endpoint, so the two transports can't disagree
+    # about what counts as a valid scan.
+    c = _signed_in_client()
+    with c.websocket_connect("/ws/scan") as ws:
+        ws.send_json({"raw": "hi", "kind": "fax", "offline": True})
+        msg = ws.receive_json()
+    assert msg["type"] == "error"
 
 
 def test_expired_sessions_are_purged():

@@ -101,8 +101,16 @@
     border:1px solid var(--line);border-radius:14px;
     box-shadow:var(--shadow-lg);overflow:hidden;
   }
-  .howto-head{display:flex;align-items:center;gap:12px;padding:13px 18px;border-bottom:1px solid var(--line);}
-  .howto-title{font-family:var(--font-display);font-weight:600;font-size:14px;flex:1;color:var(--ink);}
+  /* Wraps on a phone: the title keeps at least 180px and the tabs drop to
+     their own row, instead of the title being crushed into a narrow
+     four-line column beside them. */
+  .howto-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:13px 18px;border-bottom:1px solid var(--line);}
+  .howto-title{font-family:var(--font-display);font-weight:600;font-size:14px;flex:1 1 180px;color:var(--ink);}
+  /* On a phone the close button stays beside the title, where people look
+     for it, and the tabs take the full second row. */
+  @media (max-width:560px){
+    .howto-head .mode-tabs{order:3;flex:1 1 100%;}
+  }
   .howto-x{
     border:none;background:transparent;color:var(--faint);cursor:pointer;
     font-size:20px;line-height:1;padding:2px 6px;border-radius:6px;
@@ -646,13 +654,28 @@ function setStep(name, state, note){
    as separate stream events and are deliberately not stored on the case. */
 let sandboxCards = [];
 
-/* "3 opened, 2 not opened". Links the scan ran out of time for
-   are counted apart from the opened ones, so the stage never claims it
+/* Sorts detonation results into opened, failed (the page errored or never
+   loaded) and skipped (the scan ran out of time first). Failed links used
+   to be counted as opened, so a link that never loaded was reported as
+   "1 opened, none flagged" right above its "couldn't be opened" card. */
+function linkCounts(items){
+  const counts = { opened: 0, failed: 0, skipped: 0 };
+  items.forEach(item => {
+    if (item.error === "skipped") counts.skipped++;
+    else if (item.error) counts.failed++;
+    else counts.opened++;
+  });
+  return counts;
+}
+
+/* "3 opened, 1 couldn't load, 2 not opened": the stage never claims it
    checked more than it did. */
-function sandboxNote(opened, skipped){
-  let note = opened + " opened";
-  if (skipped) note += ", " + skipped + " not opened";
-  return note;
+function sandboxNote(counts){
+  const parts = [];
+  if (counts.opened) parts.push(counts.opened + " opened");
+  if (counts.failed) parts.push(counts.failed + " couldn't load");
+  if (counts.skipped) parts.push(counts.skipped + " not opened");
+  return parts.length ? parts.join(", ") : "no links opened";
 }
 
 function resetProgress(){
@@ -716,9 +739,13 @@ function renderSandboxPanel(){
   }
   sandboxCards.forEach(d => host.appendChild(buildShot(d)));
   const flagged = sandboxCards.filter(d => d.threat_level && d.threat_level !== "none").length;
-  $("sandboxCount").textContent = flagged
-    ? `${flagged} OF ${sandboxCards.length} FLAGGED`
-    : `${sandboxCards.length} OPENED · NONE FLAGGED`;
+  // "None flagged" only means something about links that actually loaded,
+  // so it is said only when at least one did.
+  const counts = linkCounts(sandboxCards);
+  let label = sandboxNote(counts).toUpperCase();
+  if (flagged) label = `${flagged} OF ${sandboxCards.length} FLAGGED`;
+  else if (counts.opened) label += " · NONE FLAGGED";
+  $("sandboxCount").textContent = label;
   $("sandboxPanel").style.display = "";
 }
 
@@ -804,9 +831,8 @@ function runScan(payload){
           break;
 
         case "sandbox_url_result":
-          if (d.error === "skipped") sandboxSkipped++; else sandboxSeen++;
-          setStep("sandbox", "run", sandboxNote(sandboxSeen, sandboxSkipped));
           addShot(d);
+          setStep("sandbox", "run", sandboxNote(linkCounts(sandboxCards)));
           break;
 
         case "ai_started":
@@ -814,9 +840,9 @@ function runScan(payload){
           // installed, so say that instead of leaving the row spinning.
           if (!stepEl("sandbox").classList.contains("done") &&
               !stepEl("sandbox").classList.contains("skip")) {
-            const any = sandboxSeen + sandboxSkipped > 0;
+            const any = sandboxCards.length > 0;
             setStep("sandbox", any ? "done" : "skip",
-                    any ? sandboxNote(sandboxSeen, sandboxSkipped) : "not available");
+                    any ? sandboxNote(linkCounts(sandboxCards)) : "not available");
           }
           setStep("rep", "done");
           setStep("ai", d.enabled ? "run" : "skip",
@@ -880,9 +906,7 @@ async function runScanOverHttp(payload, interrupted){
   // missing, so the results arrive in one go at the end.
   const shots = data.sandbox_screenshots || [];
   if (data.sandbox && data.sandbox.length) {
-    let opened = 0, skipped = 0;
-    data.sandbox.forEach(item => { if (item.error === "skipped") skipped++; else opened++; });
-    setStep("sandbox", "done", sandboxNote(opened, skipped));
+    setStep("sandbox", "done", sandboxNote(linkCounts(data.sandbox)));
     const byHost = Object.fromEntries(shots.map(s => [s.landed_on, s.screenshot]));
     data.sandbox.forEach(s => addShot({
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
@@ -938,6 +962,9 @@ $("analyze").onclick = async () => {
       currentCase = await runScanOverHttp(payload, e.interrupted);
       if (!currentCase) return;   // redirected to login
     }
+    // The case itself doesn't record this, but render needs it: an offline
+    // scan skips the AI on purpose, and must not be shown as a failed one.
+    currentCase.offline = payload.offline;
     $("progressPanel").classList.add("hidden");
     render(currentCase);
     if (typeof currentCase.uses_left === "number") {
@@ -994,7 +1021,10 @@ function render(c){
   $("results").classList.remove("hidden");
   $("caseId").textContent = `CASE #${c.case_id}`;
 
-  $("aiPanel").style.display = aiEnabled ? "" : "none";
+  // Offline means nothing leaves this server. The panel's "it didn't come
+  // through, retry" text was wrong for those scans, and its retry button
+  // would have sent the message to the AI, breaking that promise.
+  $("aiPanel").style.display = (aiEnabled && !c.offline) ? "" : "none";
   $("aiIntro").style.display = "flex";
   $("aiSummary").style.display = "none";
   $("aiError").textContent = "";
@@ -1117,12 +1147,15 @@ $("aiBtn").onclick = async () => {
     // The original scan never got an AI opinion (that's why this button
     // was visible), so this retry's verdict becomes the shown one now,
     // same as the automatic path. Retrying doesn't spend a scan.
+    // The advice list and the exported report follow the new score too, so
+    // the whole case is re-rendered rather than just the badge.
     currentCase.verdict = data.verdict;
     currentCase.confidence = data.confidence;
     currentCase.score = data.score;
-    updateVerdictBadge(data.verdict, data.confidence, data.score);
-    $("scoreLabel").textContent = `RISK ${data.score}/100`;
-    showAiOpinion(data, currentCase.uses_left);
+    currentCase.recommendations = data.recommendations;
+    currentCase.report_markdown = data.report_markdown;
+    currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
+    render(currentCase);
   } catch (e) {
     $("aiError").textContent = e.message;
     btn.disabled = false; btn.textContent = "Retry AI analysis →";

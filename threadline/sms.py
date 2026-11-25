@@ -125,7 +125,8 @@ def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
         if by_cat("url", BAD) or by_cat("reputation", BAD) or lure_sev == BAD:
             link_sev = BAD
         chain.append(ChainNode("Link", worst.domain[:22] or "?", link_sev))
-        # We never visit links, so the landing page is inferred, not observed.
+        # Inferred from the link for now; sandbox.chain_after_detonation
+        # rewrites it from the real page when the link gets opened.
         chain.append(ChainNode("Landing Page",
                                "suspected phish" if link_sev == BAD else "not visited",
                                link_sev if link_sev == BAD else INFO))

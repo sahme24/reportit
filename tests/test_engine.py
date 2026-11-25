@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from threadline.advice import advice_for
-from threadline.models import BAD, OK
+from threadline.models import BAD, OK, case_from_dict
 from threadline.parser import parse_email
 from threadline.report import markdown_report
 from threadline.scanner import scan
@@ -178,3 +178,66 @@ def test_advice_is_verdict_specific():
     assert any("Verify directly" in s for s in advice_for("email", "SUSPICIOUS", []))
     clean = advice_for("email", "LIKELY CLEAN", [])
     assert any("Golden rule" in s for s in clean)
+
+
+def test_auth_check_is_not_pass_when_there_are_no_results():
+    # A pasted body with no headers has nothing to authenticate. Showing a
+    # green "pass" told people the sender was verified when nothing was
+    # checked, which is exactly the false comfort a phish relies on.
+    case = scan("From: a@b.com\nSubject: hi\n\njust words", offline=True)
+    auth_step = case.chain[1]
+    assert auth_step.label == "Auth Check"
+    assert auth_step.sub == "no results"
+    assert auth_step.severity != OK
+
+
+def test_auth_check_still_passes_when_a_check_passed():
+    # The fix must not hide a real pass: an email whose SPF passed and
+    # nothing failed is still shown as passing.
+    raw = ("Authentication-Results: mx.example; spf=pass smtp.mailfrom=b.com\n"
+           "From: a@b.com\nSubject: hi\n\njust words")
+    case = scan(raw, offline=True)
+    assert case.chain[1].sub == "pass"
+    assert case.chain[1].severity == OK
+
+
+def test_case_from_dict_round_trips_a_real_case():
+    # The AI retry rebuilds the report from the case the browser sends back.
+    # If the round trip lost anything, the regenerated report would quietly
+    # differ from the original one.
+    case = scan(Path(SAMPLES, "phish-0ffice365.eml").read_bytes(), offline=True)
+    rebuilt = case_from_dict(case.to_dict())
+    assert rebuilt == case
+
+
+def test_case_from_dict_ignores_extra_page_fields():
+    # The page adds the report text, AI opinion and sandbox cards to the
+    # case it holds. Those are not Case fields and must not break the
+    # rebuild.
+    case = scan("From: a@b.com\nSubject: hi\n\nhello", offline=True)
+    data = case.to_dict()
+    data["report_markdown"] = "# old report"
+    data["ai_opinion"] = {"summary": "x", "actions": []}
+    assert case_from_dict(data) == case
+
+
+def test_case_from_dict_rejects_a_partial_case():
+    # A case without findings would produce a report that says nothing was
+    # found. Failing loudly is better than a confident, empty report.
+    raised = False
+    try:
+        case_from_dict({"verdict": "MALICIOUS", "score": 80})
+    except ValueError:
+        raised = True
+    assert raised
+
+
+def test_case_from_dict_rejects_a_non_dict():
+    # A list or None from a broken client should name the real problem
+    # rather than fail later with a KeyError.
+    raised = False
+    try:
+        case_from_dict(None)
+    except ValueError:
+        raised = True
+    assert raised

@@ -220,6 +220,24 @@ def record_scan(user_id: int | None, case: dict) -> None:
              case.get("kind", "email"), _now()))
 
 
+def update_scan_result(user_id: int, case_id: str, verdict: str,
+                       confidence: str, score: int) -> None:
+    """Rewrite the verdict of this user's latest scan of a case.
+
+    Used when the AI retry changes the score, so Case History and the
+    dashboard show what the person saw, not the pre-AI number. Case ids are
+    a short hash of the message, so the same message scanned twice shares
+    one; only the newest row is the scan being retried. The user_id filter
+    means a retry can only ever touch the caller's own history.
+    """
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE scans SET verdict = ?, confidence = ?, score = ?"
+            " WHERE id = (SELECT id FROM scans WHERE user_id = ? AND case_id = ?"
+            " ORDER BY id DESC LIMIT 1)",
+            (verdict, confidence, score, user_id, case_id))
+
+
 def prior_sightings(from_addr: str, domain: str) -> dict:
     """Earlier cases on this instance for the same sender/domain, split by
     whether those cases were flagged MALICIOUS/SUSPICIOUS.
