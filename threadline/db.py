@@ -54,6 +54,14 @@ CREATE TABLE IF NOT EXISTS ai_uses (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_uses_user ON ai_uses(user_id, created_at);
+-- Deep investigations are counted apart from scans: one costs several
+-- times as much, so it gets its own, smaller daily allowance.
+CREATE TABLE IF NOT EXISTS deep_uses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deep_uses_user ON deep_uses(user_id, created_at);
 CREATE TABLE IF NOT EXISTS oauth_states (
     state TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
@@ -285,6 +293,25 @@ def ai_usage(user_id: int) -> tuple[int, str | None]:
 def record_ai_use(user_id: int) -> None:
     with _connect() as conn:
         conn.execute("INSERT INTO ai_uses (user_id, created_at) VALUES (?, ?)",
+                     (user_id, _now()))
+
+
+def deep_usage(user_id: int) -> tuple[int, str | None]:
+    """Same rolling 24-hour window as ai_usage, for deep investigations."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT created_at FROM deep_uses WHERE user_id = ? AND"
+            " created_at >= ? ORDER BY created_at", (user_id, cutoff)).fetchall()
+    if not rows:
+        return 0, None
+    oldest = datetime.fromisoformat(rows[0]["created_at"])
+    return len(rows), (oldest + timedelta(hours=24)).isoformat()
+
+
+def record_deep_use(user_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT INTO deep_uses (user_id, created_at) VALUES (?, ?)",
                      (user_id, _now()))
 
 

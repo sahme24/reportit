@@ -27,7 +27,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import ai, db, redirects, sandbox
+from threadline import agent, ai, db, redirects, sandbox
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.report import markdown_report
@@ -738,6 +738,9 @@ def api_my_stats(user: dict = Depends(require_user)) -> dict:
     stats["ai_uses_left"] = max(_AI_DAILY_LIMIT - used, 0)
     stats["ai_limit"] = _AI_DAILY_LIMIT
     stats["ai_refresh_at"] = refresh_at
+    deep_used, deep_refresh_at = db.deep_usage(user["id"])
+    stats["deep_uses_left"] = max(_DEEP_DAILY_LIMIT - deep_used, 0)
+    stats["deep_refresh_at"] = deep_refresh_at
     stats["recent"] = db.user_scans(user["id"], limit=5)
     stats["instance"] = db.public_stats()
     return stats
@@ -758,13 +761,19 @@ def api_sample(name: str) -> PlainTextResponse:
 
 # Free AI analyses per user per UTC day (keeps API costs predictable).
 _AI_DAILY_LIMIT = int(os.environ.get("REPORTIT_AI_DAILY_LIMIT", "3"))
+# Deep investigations per person per rolling 24 hours. One runs the model
+# several times and can open several pages, so it costs roughly five to ten
+# normal scans; the allowance is smaller to match.
+_DEEP_DAILY_LIMIT = int(os.environ.get("REPORTIT_DEEP_DAILY_LIMIT", "2"))
 
 
 @app.get("/api/config")
 def api_config() -> dict:
     """What optional integrations are configured on this instance."""
     return {"google": _google_configured(), "ai": ai.is_configured(),
-            "ai_daily_limit": _AI_DAILY_LIMIT}
+            "ai_daily_limit": _AI_DAILY_LIMIT,
+            "deep": agent.is_configured(),
+            "deep_daily_limit": _DEEP_DAILY_LIMIT}
 
 
 class ExplainRequest(BaseModel):
@@ -838,6 +847,160 @@ def api_explain(req: ExplainRequest, user: dict = Depends(require_user)) -> dict
             "summary": opinion["summary"], "actions": opinion["actions"],
             "recommendations": case.recommendations,
             "report_markdown": report}
+
+
+# The longest one deep investigation may run, start to finish. The agent's
+# step limit normally ends it well before this; this is the backstop that
+# guarantees the person gets an answer or an error, never an endless spinner.
+_DEEP_BUDGET_S = float(os.environ.get("REPORTIT_DEEP_BUDGET_S", "180"))
+# Largest case a page may send back. A case with its findings and sandbox
+# results is a few KB; the page strips screenshots before sending.
+_MAX_CASE_CHARS = 200_000
+
+
+async def _agent_open_page(url: str) -> dict:
+    """Open one page for the agent through the same one-at-a-time queue as
+    scans, so an investigation can never run a second browser on the small
+    VM. A busy or missing browser gives the agent a "not opened" result to
+    work around rather than an error that ends the investigation."""
+    domain = urlparse(url).hostname or ""
+    if not sandbox.is_available():
+        return sandbox.skipped_result(url, domain, "unavailable")
+    got_slot = await sandbox.acquire_within(_DETONATION_GATE, _SANDBOX_QUEUE_WAIT_S)
+    if not got_slot:
+        return sandbox.skipped_result(url, domain, "skipped")
+    try:
+        async with sandbox.browser_session() as browser:
+            return await sandbox.detonate_bounded(
+                url, timeout_ms=_SANDBOX_TIMEOUT_MS, browser=browser)
+    finally:
+        _DETONATION_GATE.release()
+
+
+@app.websocket("/ws/investigate")
+async def ws_investigate(websocket: WebSocket,
+                         session_cookie: str = Cookie(default="", alias=_COOKIE)):
+    """Deep investigation of a case the person has already scanned.
+
+    The page sends {"case": <the case it is showing>}. The agent then
+    investigates on its own, and each step is streamed as it finishes, so
+    the person watches the work happen instead of a spinner. The result
+    replaces the case's score, advice, report and history row, exactly as
+    the AI retry does.
+    """
+    user = db.user_for_session(session_cookie)
+    if not user:
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+
+    async def send(kind: str, **payload) -> bool:
+        try:
+            await websocket.send_json({"type": kind, **payload})
+            return True
+        except (WebSocketDisconnect, RuntimeError):
+            return False
+
+    async def fail(message: str) -> None:
+        await send("error", message=message)
+        try:
+            await websocket.close()
+        except RuntimeError:
+            pass
+
+    try:
+        req = await websocket.receive_json()
+    except (WebSocketDisconnect, ValueError):
+        return
+    if type(req) is not dict or type(req.get("case")) is not dict:
+        await fail("Send the case to investigate.")
+        return
+    case_data = req["case"]
+    if len(str(case_data)) > _MAX_CASE_CHARS:
+        await fail("That case is too large to investigate.")
+        return
+    try:
+        case = case_from_dict(case_data)
+    except ValueError as e:
+        await fail(f"Malformed case: {e}")
+        return
+    if case.score < 0 or case.score > 100:
+        await fail("The case's score must be between 0 and 100.")
+        return
+    if not agent.is_configured():
+        await fail("The AI agent isn't set up on this server.")
+        return
+
+    used, refresh_at = db.deep_usage(user["id"])
+    if used >= _DEEP_DAILY_LIMIT:
+        await send("quota", refresh_at=refresh_at,
+                   message=f"You've used your {_DEEP_DAILY_LIMIT} deep "
+                           "investigations for today.")
+        await websocket.close()
+        return
+    # Counted before it runs, so opening several tabs at once can't start
+    # more investigations than the allowance.
+    db.record_deep_use(user["id"])
+    await send("investigation_started", max_steps=agent.MAX_TOOL_CALLS)
+
+    async def on_step(step: dict) -> None:
+        # The person left, so stop spending on an answer nobody will see.
+        if not await send("investigation_step", step=step):
+            raise WebSocketDisconnect(code=1001)
+
+    try:
+        result = await asyncio.wait_for(
+            agent.investigate(case_data, _agent_open_page, on_step),
+            timeout=_DEEP_BUDGET_S)
+    except WebSocketDisconnect:
+        return
+    except asyncio.TimeoutError:
+        await fail("The investigation took too long and was stopped. The scan "
+                   "result above still stands.")
+        return
+    except ValueError:
+        await fail("The AI agent didn't reach a usable verdict. The scan "
+                   "result above still stands.")
+        return
+    except anthropic.RateLimitError:
+        await fail("The AI agent is busy. Try again in a minute.")
+        return
+    except anthropic.APIStatusError as e:
+        await fail(f"AI agent error ({e.status_code}).")
+        return
+    except anthropic.APIConnectionError:
+        await fail("Couldn't reach the AI agent. Try again shortly.")
+        return
+    except Exception:
+        logger.exception("deep investigation failed")
+        await fail("The investigation failed unexpectedly. The scan result "
+                   "above still stands.")
+        return
+
+    # Same rules as every other AI result: the floor applies, the verdict
+    # comes from the score, and the advice, report and history follow it.
+    opinion = result["opinion"]
+    shown = ai.apply_opinion(case.score, opinion)
+    case.score = shown["score"]
+    case.verdict = shown["verdict"]
+    case.confidence = shown["confidence"]
+    case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+    report = markdown_report(case, reporter=user, ai_summary=opinion["summary"])
+    db.update_scan_result(user["id"], case.case_id, case.verdict,
+                          case.confidence, case.score)
+    await send("investigation_complete", data={
+        "score": case.score, "verdict": case.verdict,
+        "confidence": case.confidence,
+        "summary": opinion["summary"], "actions": opinion["actions"],
+        "recommendations": case.recommendations,
+        "report_markdown": report,
+        "steps": result["steps"],
+        "deep_uses_left": max(_DEEP_DAILY_LIMIT - used - 1, 0),
+    })
+    try:
+        await websocket.close()
+    except RuntimeError:
+        pass
 
 
 @app.get("/api/stats")

@@ -510,6 +510,64 @@ def test_ws_scan_rejects_an_unknown_kind():
     assert msg["type"] == "error"
 
 
+def test_ws_investigate_requires_auth():
+    # The agent spends real money per run; an anonymous socket must be
+    # closed before it can ask for anything.
+    from starlette.websockets import WebSocketDisconnect
+    closed_with = None
+    try:
+        with client.websocket_connect("/ws/investigate") as ws:
+            ws.receive_json()
+    except WebSocketDisconnect as e:
+        closed_with = e.code
+    assert closed_with == 1008
+
+
+def test_ws_investigate_rejects_a_malformed_case():
+    # A case the server can't rebuild would give a report that says nothing
+    # was found. It must be refused before any AI call is made.
+    c = _signed_in_client()
+    with c.websocket_connect("/ws/investigate") as ws:
+        ws.send_json({"case": {"score": 50}})
+        msg = ws.receive_json()
+    assert msg["type"] == "error"
+    assert "Malformed case" in msg["message"]
+
+
+def test_ws_investigate_enforces_its_own_daily_allowance():
+    # Deep investigations cost several scans' worth each, so they have a
+    # separate, smaller allowance. Once it's used, the next request is
+    # refused with the time a slot frees up, without running the agent.
+    c = _signed_in_client()
+    raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
+    case = c.post("/api/scan", json={"raw": raw, "offline": True}).json()
+    user_id = c.get("/api/me").json()["user"]["id"]
+    for _ in range(app_module._DEEP_DAILY_LIMIT):
+        db.record_deep_use(user_id)
+
+    had_key = os.environ.get("REPORTIT_AGENT_API_KEY")
+    os.environ["REPORTIT_AGENT_API_KEY"] = "test-key-never-used"
+    try:
+        with c.websocket_connect("/ws/investigate") as ws:
+            ws.send_json({"case": case})
+            msg = ws.receive_json()
+    finally:
+        if had_key is None:
+            del os.environ["REPORTIT_AGENT_API_KEY"]
+        else:
+            os.environ["REPORTIT_AGENT_API_KEY"] = had_key
+    assert msg["type"] == "quota"
+    assert msg["refresh_at"] is not None
+
+
+def test_config_says_whether_deep_investigation_is_available():
+    # The page hides the button when the agent isn't set up, so the flag
+    # and the allowance have to be in the public config.
+    cfg = client.get("/api/config").json()
+    assert "deep" in cfg
+    assert cfg["deep_daily_limit"] == app_module._DEEP_DAILY_LIMIT
+
+
 def test_expired_sessions_are_purged():
     n = next(_next_user)
     user = db.upsert_google_user(f"purge{n}@example.com", "Purge", f"sub-p{n}")

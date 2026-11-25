@@ -48,6 +48,24 @@
   .finding-text .detail{color:var(--dim);}
 
   .chain-row{display:flex;align-items:center;padding:26px 18px 22px;overflow-x:auto;}
+
+  /* Deep investigation log: one row per thing the agent checked. */
+  .deep-steps{list-style:none;margin:0;padding:0;}
+  .deep-steps:not(:empty){margin-top:14px;border-top:1px solid var(--line);}
+  .deep-steps li{display:grid;grid-template-columns:22px 1fr;gap:2px 10px;
+    padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px;
+    animation:deepIn .3s ease both;}
+  .deep-steps .n{grid-row:1 / span 2;font-family:'IBM Plex Mono',monospace;font-size:12px;
+    color:var(--primary);padding-top:2px;}
+  .deep-steps .what{color:var(--ink);font-weight:600;}
+  .deep-steps .target{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--dim);
+    overflow-wrap:anywhere;font-weight:400;margin-left:6px;}
+  .deep-steps .out{color:var(--dim);}
+  .deep-steps li.failed .out{color:var(--amber);}
+  .deep-status{font-size:13px;color:var(--dim);margin-top:12px;}
+  .deep-status:empty{display:none;}
+  @keyframes deepIn{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:none;}}
+  @media (prefers-reduced-motion: reduce){ .deep-steps li{animation:none;} }
   .node{display:flex;flex-direction:column;align-items:center;min-width:110px;flex-shrink:0;}
   .node-circle{
     width:42px;height:42px;border-radius:50%;
@@ -410,6 +428,31 @@
       </div>
     </div>
 
+    <!-- Deep investigation: an AI agent that goes and checks things itself
+         (redirects, the landing page, domain age) before scoring. Only on
+         request, since it takes a minute or two and costs more. Each step
+         appears as it happens, so the person can see the work. -->
+    <div class="panel" id="deepPanel" style="margin-bottom:20px;display:none;">
+      <div class="panel-head">
+        <span class="panel-title"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 L21 21"/></svg>Deep Investigation</span>
+        <span class="chip" id="deepQuota" style="background:var(--primary-wash);color:var(--primary);"></span>
+      </div>
+      <div class="panel-body">
+        <div id="deepIntro" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+          <span style="color:var(--dim);font-size:14px;flex:1;min-width:220px;line-height:1.6;">
+            Want a second, deeper look? An AI agent investigates on its own:
+            it follows the links, opens where they land in the sandbox, and
+            checks how old the sites are, then gives its own score. Takes a
+            minute or two.
+          </span>
+          <button class="btn primary" id="deepBtn">Investigate deeper →</button>
+        </div>
+        <ol class="deep-steps" id="deepSteps"></ol>
+        <div class="deep-status" id="deepStatus"></div>
+        <div class="form-error" id="deepError"></div>
+      </div>
+    </div>
+
     <div class="panel" id="reportReadyBanner" style="margin-bottom:20px;display:none;background:var(--teal-wash);border-color:var(--teal);">
       <div class="panel-body" style="display:flex;align-items:center;gap:12px;padding:14px 18px;">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8.5 12.5 L11 15 L15.5 10"/></svg>
@@ -602,9 +645,18 @@ function fmtTime(iso){
 }
 
 let aiEnabled = false, aiLimit = 3;
+let deepEnabled = false, deepLimit = 2, deepUsesLeft = null;
 fetch("/api/config").then(r => r.json()).then(async cfg => {
   aiEnabled = cfg.ai;
   aiLimit = cfg.ai_daily_limit || 3;
+  deepEnabled = cfg.deep;
+  deepLimit = cfg.deep_daily_limit || 2;
+  if (deepEnabled) {
+    try {
+      const s = await (await fetch("/api/my/stats")).json();
+      if (typeof s.deep_uses_left === "number") deepUsesLeft = s.deep_uses_left;
+    } catch {}
+  }
   if (!aiEnabled) return;
   // Show the remaining count before scanning too, since a scan can now
   // actually be refused once the daily quota is spent. Claude/ChatGPT-
@@ -778,7 +830,6 @@ function runScan(payload){
     }
 
     let settled = false, sawResult = false;
-    let sandboxSeen = 0, sandboxSkipped = 0;
     const finish = (fn, arg) => {
       if (settled) return;
       settled = true;
@@ -1035,6 +1086,7 @@ function render(c){
     // what c.verdict/c.confidence hold below, not a second result.
     showAiOpinion(c.ai_opinion, c.uses_left);
   }
+  renderDeepPanel(c);
 
   const sev = updateVerdictBadge(c.verdict, c.confidence, c.score);
   $("scoreLabel").textContent = `RISK ${c.score}/100`;
@@ -1129,6 +1181,137 @@ function showAiOpinion(opinion, usesLeft){
     $("preQuota").textContent = `${usesLeft} OF ${aiLimit} SCANS LEFT TODAY`;
   }
 }
+
+/* ---------------------------------------------------- deep investigation */
+
+const DEEP_TOOL_LABELS = {
+  trace_redirects: "Traced redirects",
+  open_in_sandbox: "Opened in the sandbox",
+  domain_age: "Checked domain age",
+};
+
+function addDeepStep(step){
+  const list = $("deepSteps");
+  const li = document.createElement("li");
+  if (step.failed) li.className = "failed";
+  const label = DEEP_TOOL_LABELS[step.tool] || step.tool;
+  li.innerHTML = `<span class="n">${String(list.children.length + 1).padStart(2, "0")}</span>`
+    + `<span class="what">${esc(label)}<span class="target">${esc(step.target)}</span></span>`
+    + `<span class="out">${esc(step.outcome)}</span>`;
+  list.appendChild(li);
+}
+
+function setDeepQuota(){
+  const chip = $("deepQuota");
+  if (typeof deepUsesLeft === "number") {
+    chip.textContent = `${deepUsesLeft} OF ${deepLimit} LEFT TODAY`;
+    chip.style.display = "";
+  } else {
+    chip.style.display = "none";
+  }
+}
+
+/* Called from render(): the panel either offers an investigation or, once
+   one has run, shows what the agent did. Offline scans never get it, since
+   the investigation opens links and offline promises it won't. */
+function renderDeepPanel(c){
+  const show = deepEnabled && !c.offline;
+  $("deepPanel").style.display = show ? "" : "none";
+  if (!show) return;
+  setDeepQuota();
+  $("deepError").textContent = "";
+  $("deepSteps").innerHTML = "";
+  if (c.investigation) {
+    $("deepIntro").style.display = "none";
+    c.investigation.steps.forEach(addDeepStep);
+    const n = c.investigation.steps.length;
+    $("deepStatus").textContent = n
+      ? `Investigation complete: ${n} check${n === 1 ? "" : "s"}. The score, advice and report on this page now include it.`
+      : "Investigation complete. The agent had enough evidence without running extra checks.";
+    return;
+  }
+  $("deepIntro").style.display = "flex";
+  $("deepStatus").textContent = "";
+  const btn = $("deepBtn");
+  btn.textContent = "Investigate deeper →";
+  btn.disabled = deepUsesLeft === 0;
+  if (deepUsesLeft === 0) $("deepError").textContent = "No deep investigations left today.";
+}
+
+$("deepBtn").onclick = () => {
+  if (!currentCase) return;
+  const btn = $("deepBtn");
+  btn.disabled = true;
+  btn.textContent = "Investigating…";
+  $("deepError").textContent = "";
+  $("deepSteps").innerHTML = "";
+
+  const started = Date.now();
+  const tick = setInterval(() => {
+    const s = Math.round((Date.now() - started) / 1000);
+    $("deepStatus").textContent = `The agent is working… ${s}s`;
+  }, 500);
+
+  // Only what the server needs to rebuild the case. Screenshots and the old
+  // report are large and the server never reads them.
+  const payload = Object.assign({}, currentCase);
+  delete payload.sandbox_screenshots;
+  delete payload.report_markdown;
+  delete payload.ai_opinion;
+  delete payload.investigation;
+
+  let settled = false;
+  const fail = (message) => {
+    if (settled) return;
+    settled = true;
+    clearInterval(tick);
+    $("deepStatus").textContent = "";
+    $("deepError").textContent = message;
+    btn.disabled = false;
+    btn.textContent = "Investigate deeper →";
+  };
+
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  let ws;
+  try {
+    ws = new WebSocket(`${proto}//${location.host}/ws/investigate`);
+  } catch (e) {
+    fail("Couldn't start the investigation. Check your connection and try again.");
+    return;
+  }
+  ws.onopen = () => ws.send(JSON.stringify({case: payload}));
+  ws.onmessage = (event) => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch { return; }
+    if (msg.type === "investigation_step") {
+      addDeepStep(msg.step);
+    } else if (msg.type === "quota") {
+      deepUsesLeft = 0;
+      setDeepQuota();
+      const when = msg.refresh_at ? ` Your next one unlocks at ${fmtTime(msg.refresh_at)}.` : "";
+      fail(msg.message + when);
+    } else if (msg.type === "error") {
+      fail(msg.message);
+    } else if (msg.type === "investigation_complete") {
+      settled = true;
+      clearInterval(tick);
+      const d = msg.data;
+      // Same as the AI retry: everything on the page follows the new
+      // score, so the whole case is re-rendered from the updated data.
+      currentCase.score = d.score;
+      currentCase.verdict = d.verdict;
+      currentCase.confidence = d.confidence;
+      currentCase.recommendations = d.recommendations;
+      currentCase.report_markdown = d.report_markdown;
+      currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
+      currentCase.investigation = {steps: d.steps};
+      deepUsesLeft = d.deep_uses_left;
+      render(currentCase);
+    }
+  };
+  ws.onerror = () => fail("The connection dropped before the investigation finished. Try again.");
+  ws.onclose = () => fail("The connection dropped before the investigation finished. Try again.");
+};
 
 $("aiBtn").onclick = async () => {
   if (!currentCase) return;
