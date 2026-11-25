@@ -19,6 +19,7 @@ from pathlib import Path
 
 import requests
 
+from . import redirects
 from .models import BAD, INFO, OK, WARN, Finding
 from .urlscan import UrlInfo
 
@@ -161,6 +162,27 @@ def _age_finding(domain: str) -> Finding | None:
                    category="reputation")
 
 
+def _redirect_job(link: str, already_aged: list) -> list[Finding]:
+    """Trace one link, then check how old the site it lands on is.
+
+    A redirect to another site is normal (click trackers) and no longer
+    scores on its own, so the landing domain's age is the evidence that
+    separates a newsletter from a scam. Domains the message links to
+    directly are already aged by the main task list, so they're skipped
+    here instead of being looked up twice.
+    """
+    trace = redirects.trace_url(link)
+    if trace is None:
+        return []
+    found = redirects.redirect_findings(trace)
+    landed = redirects.landing_domain(trace)
+    if landed != "" and landed not in already_aged:
+        age = _age_finding(landed)
+        if age is not None:
+            found.append(age)
+    return found
+
+
 def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                         offline: bool = False) -> list[Finding]:
     if offline:
@@ -188,12 +210,46 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                      for u in urls[:10]] if urlhaus_key else []
 
     findings: list[Finding] = []
-    with ThreadPoolExecutor(max_workers=12) as pool:
+    # 16 workers, up from 12: the redirect traces below are submitted first
+    # so they start immediately (they have the longest budget), and the
+    # extra workers stop them queueing the lookups behind them.
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        # Redirect tracing needs no key, so unlike VirusTotal and friends it
+        # runs for everyone. Each trace carries its own time budget.
+        redirect_jobs = []
+        if redirects.is_enabled():
+            traced = []
+            for u in urls:
+                if len(traced) >= redirects.MAX_URLS:
+                    break
+                if u.url not in traced:
+                    traced.append(u.url)
+            for link in traced:
+                redirect_jobs.append(pool.submit(_redirect_job, link, domains[:5]))
+
         urlhaus_results = pool.map(lambda t: t(), urlhaus_tasks) \
             if urlhaus_tasks else []
         findings += [f for f in pool.map(lambda t: t(), tasks) if f]
         urlhaus_hits = [f for f in urlhaus_results if f]
         findings += urlhaus_hits
+        # Several links in one newsletter usually land on the same site.
+        # Without this, a new landing domain behind five links would be
+        # scored five times over.
+        seen = []
+        for job in redirect_jobs:
+            try:
+                for f in job.result():
+                    key = (f.title, f.detail)
+                    if key in seen:
+                        continue
+                    seen.append(key)
+                    findings.append(f)
+            except Exception as exc:
+                # One link's trace failing must not fail the whole scan;
+                # the other checks for that link still stand.
+                findings.append(Finding(INFO, "Redirects not checked",
+                                        "Couldn't follow a link: " + type(exc).__name__,
+                                        category="url"))
         if urlhaus_tasks and urls and not urlhaus_hits:
             findings.append(Finding(INFO, "URLhaus",
                                     f"0 of {len(urls)} links listed on URLhaus.",

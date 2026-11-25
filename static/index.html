@@ -1,650 +1,1021 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CatPhish - Know if that email is real</title>
-<meta name="description" content="Paste a suspicious email. Get an instant, expert-level investigation. No guessing.">
+<title>CatPhish: know if that email or text is real</title>
+<meta name="description" content="Paste a suspicious email or text. CatPhish checks the sender, follows every link to where it really lands, and tells you why it is or isn't a scam.">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#14100C">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="/static/theme.css">
 <style>
+  /* Layout: a full-bleed illustrated hero with the
+     nav laid over it, then alternating text-and-phone sections, a row of
+     three cropped phones, a trust band, a plans band, a FAQ accordion, a
+     closing call to action and a column footer, with one floating pill
+     button that follows you down the page. Colours and words are
+     CatPhish's own. */
+
   body { background: var(--bg); }
+  .shell { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+  @media (max-width: 420px) { .shell { padding: 0 16px; } }
 
-  /* Hero: asymmetrical, bold */
-  .hero-wrap {
-    padding: 120px 20px 80px;
-    background: linear-gradient(135deg, var(--bg) 0%, var(--bg-soft) 100%);
+  /* ------------------------------------------------------------ hero */
+  .hero {
     position: relative;
+    min-height: 100vh;
+    min-height: 100svh;
+    max-height: 980px;
+    overflow: hidden;
+    /* The art is dark in both themes, so the hero's text is fixed light
+       rather than following --ink, which flips to near-black in light. */
+    color: #FFFFFF;
+    background: #120D09;
   }
-
-  .hero-content {
-    max-width: 1200px;
-    margin: 0 auto;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 60px;
-    align-items: center;
+  .hero-art {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    /* Keeps the reader's window and the line in frame as the viewport
+       narrows; the empty sky on the right is what gets cropped first. */
+    object-position: 30% 50%;
   }
-
-  @media (max-width: 900px) {
-    .hero-content {
-      grid-template-columns: 1fr;
-      gap: 40px;
-    }
-  }
-
-  .hero-left h1 {
-    /* Bigger than before but lighter: Replit runs 64px at weight 400.
-       Scale carries the emphasis, not stroke width. */
-    font-size: clamp(38px, 6.4vw, 62px);
-    font-weight: 400;
-    letter-spacing: -0.045em;
-    line-height: 1.06;
-    margin: 0 0 20px 0;
-    color: var(--ink);
-  }
-
-  .hero-left .subheading {
-    font-size: 18px;
-    color: var(--dim);
-    line-height: 1.6;
-    margin-bottom: 28px;
-    max-width: 500px;
-  }
-
-  .hero-cta {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  .hero-right {
-    background: var(--panel);
-    border: 1px solid var(--line-strong);
-    border-radius: 4px 14px 14px 14px;
-    padding: 30px 28px 26px;
-    font-family: 'Inter', sans-serif;
-    font-size: 13.5px;
-    line-height: 1.85;
-    color: var(--dim);
-    /* No max-height/overflow here. This card is a fixed piece of marketing
-       copy, so it should simply be as tall as its content -- capping it put
-       a scrollbar through the hero and cut off the risk score. Clipping also
-       ate the "CASE FILE" tab, which is deliberately positioned outside the
-       card's own box. */
-    box-shadow: var(--shadow-lg);
-    position: relative;
-  }
-
-  .hero-right::before {
-    content: 'CASE FILE';
+  .hero-copy {
     position: absolute;
-    top: -13px;
-    left: 24px;
+    right: 7%;
+    top: 24%;
+    width: min(560px, 46%);
+    text-align: center;
+  }
+  .hero h1 {
+    color: #FFFFFF;
+    font-size: clamp(38px, 4.6vw, 64px);
+    line-height: 1.04;
+    letter-spacing: -0.032em;
+    margin: 0 0 26px;
+    text-wrap: balance;
+  }
+  /* The headline retypes its last word in place. The caret is a plain
+     border so it inherits the text colour and never shifts the line. */
+  .rot { white-space: nowrap; }
+  .rot::after {
+    content: ''; display: inline-block; width: 2px; height: 0.86em;
+    margin-left: 3px; vertical-align: -0.06em;
+    background: currentColor;
+    animation: caret 1s steps(1) infinite;
+  }
+  @keyframes caret { 50% { opacity: 0; } }
+  .hero-ctas { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .hero-note {
+    margin: 22px auto 0;
+    max-width: 34ch;
+    font-size: 14.5px;
+    line-height: 1.55;
+    color: rgba(255,255,255,0.78);
+  }
+  .btn-icon { width: 22px; height: 22px; border-radius: 50%; display: block; }
+
+  @media (max-width: 820px) {
+    /* On a phone there is no empty sky beside the art to put the words
+       in, so they move to the top over a scrim, and the art shows below
+       them. */
+    .hero { min-height: 840px; }
+    .hero-art { object-position: 24% 100%; }
+    .hero::before {
+      content: ''; position: absolute; inset: 0; z-index: 1;
+      background: linear-gradient(180deg, rgba(12,9,6,0.92) 0%, rgba(12,9,6,0.72) 52%, rgba(12,9,6,0) 78%);
+    }
+    /* The header overlays the hero, and on a phone it is two or three
+       rows tall: brand and account controls, then the section links, plus
+       the announcement bar above it. Signed in, the greeting and sign-out
+       button wrap too, which brings it to about 185px. The copy starts
+       below that worst case so it can never slide under the links. */
+    .hero-copy {
+      z-index: 2; left: 16px; right: 16px; width: auto;
+      top: 200px;
+    }
+  }
+
+  /* ----------------------------------------------------- catch strip */
+  /* A slow ticker of real scam types, right under the hero, so the page
+     says what it hunts before it says how. Each item is marked with a
+     small amber hook. */
+  .catch {
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    background: var(--bg-soft); overflow: hidden; padding: 18px 0;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  }
+  .catch-track { display: flex; width: max-content; animation: catchScroll 60s linear infinite; }
+  .catch:hover .catch-track { animation-play-state: paused; }
+  .catch-list { display: flex; list-style: none; margin: 0; padding: 0; }
+  .catch-list li {
+    display: flex; align-items: center; gap: 12px; padding: 0 22px;
+    font-family: var(--font-display); font-size: 19px; color: var(--dim); white-space: nowrap;
+  }
+  .catch-list li::before {
+    content: ''; width: 14px; height: 18px; flex-shrink: 0;
     background: var(--primary);
-    color: var(--primary-ink);
-    font-family: var(--font-display);
-    font-size: 10.5px;
-    /* Micro-labels need more weight than body text to hold up at 10px,
-       but 700 shouted next to 400-weight headings. */
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    padding: 4px 12px;
-    border-radius: 3px;
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18'><circle cx='9' cy='2.6' r='1.7' fill='none' stroke='black' stroke-width='1.5'/><path d='M9 4.4V12a3.5 3.5 0 0 1-7 0V8.2l3 3' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat;
+            mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18'><circle cx='9' cy='2.6' r='1.7' fill='none' stroke='black' stroke-width='1.5'/><path d='M9 4.4V12a3.5 3.5 0 0 1-7 0V8.2l3 3' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat;
+  }
+  @keyframes catchScroll { to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) {
+    /* No ticker: the first list wraps onto as many lines as it needs. */
+    .catch { -webkit-mask-image: none; mask-image: none; padding: 18px 16px; }
+    .catch-track { animation: none; width: auto; }
+    .catch-list { flex-wrap: wrap; justify-content: center; row-gap: 10px; }
+    .catch-list[aria-hidden="true"] { display: none; }
   }
 
-  .hero-right .header {
-    color: var(--ink);
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: 15px;
-    margin: 6px 0 16px;
-    border-bottom: 1px dashed var(--line-strong);
-    padding-bottom: 12px;
-  }
+  /* --------------------------------------------------------- reveals */
+  /* Fade-up on scroll. Content is visible by default and only
+     hidden once the script confirms it can bring it back, so a blocked
+     script can never leave a blank page. */
+  .js-reveal .reveal { opacity: 0; transform: translateY(18px);
+    transition: opacity 0.7s var(--ease), transform 0.7s var(--ease); }
+  .js-reveal .reveal.in { opacity: 1; transform: none; }
 
-  .hero-right .line {
-    margin: 8px 0;
-  }
-
-  .hero-right .line b {
-    color: var(--ink);
-    font-weight: 600;
-  }
-
-  .hero-right .flag {
-    color: var(--red);
-  }
-
-  .hero-right .success {
-    color: var(--teal);
-  }
-
-  /* Section: Two column with text on left */
-  .section-two-col {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 100px 20px;
+  /* -------------------------------------------------- feature rows */
+  .feature {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 60px;
-    align-items: start;
+    align-items: center;
+    gap: 64px;
+    padding: 120px 0;
+  }
+  .feature.flip .feature-text { order: 2; }
+  .feature-text { max-width: 440px; }
+  .feature.flip .feature-text { justify-self: start; }
+  .feature-phone { display: flex; justify-content: center; }
+  .feature h2 {
+    font-size: clamp(32px, 3.6vw, 46px);
+    line-height: 1.08;
+    margin: 0 0 18px;
+  }
+  .feature p {
+    font-size: 16.5px; line-height: 1.6; color: var(--dim); margin: 0 0 22px;
+  }
+  .more-link {
+    font-family: var(--font-display); font-size: 15px; color: var(--ink);
+  }
+  .more-link:hover { color: var(--primary); text-decoration: none; }
+  @media (max-width: 820px) {
+    .feature { grid-template-columns: 1fr; gap: 40px; padding: 72px 0; }
+    .feature.flip .feature-text { order: 0; }
   }
 
-  @media (max-width: 900px) {
-    .section-two-col {
-      grid-template-columns: 1fr;
-      gap: 40px;
-    }
+  /* ---------------------------------------------------------- phones */
+  /* A phone drawn in CSS rather than a product photo: it scales without
+     an image request and the screen content stays real, selectable text. */
+  .phone {
+    width: 300px; max-width: 100%;
+    aspect-ratio: 300 / 620;
+    border-radius: 52px;
+    background: #0A0908;
+    padding: 11px;
+    position: relative;
+    box-shadow: 0 0 0 1.5px #3E3832, 0 0 0 5px #17130F,
+                0 40px 80px -24px rgba(0,0,0,0.75);
   }
-
-  .section-two-col h2 {
-    font-size: clamp(28px, 4vw, 40px);
-    font-weight: 450;
-    line-height: 1.2;
-    margin: 0 0 20px 0;
-  }
-
-  /* The left column holds only a heading while the right holds a long list,
-     which left a tall block of dead space. Sticking the heading keeps it
-     beside the text it labels as you scroll, so the whitespace reads as
-     deliberate rather than as a column someone forgot to fill. */
-  .section-two-col > div:first-child { position: sticky; top: 96px; }
-  @media (max-width: 900px) {
-    .section-two-col > div:first-child { position: static; }
-  }
-
-  .section-two-col .description {
-    color: var(--dim);
-    font-size: 16px;
-    line-height: 1.75;
-    margin-bottom: 24px;
-  }
-
-  .section-two-col .list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-  }
-
-  .section-two-col .list li {
-    margin-bottom: 20px;
-    padding-left: 0;
-    font-size: 15px;
-    line-height: 1.65;
-    color: var(--dim);
-  }
-
-  .section-two-col .list li strong {
-    color: var(--ink);
-    display: block;
-    margin-bottom: 4px;
-  }
-
-  /* Full-width statement band. Sits between the two densest sections,
-     which is where the page most needs air. Deliberately carries no
-     attribution and no quotation marks: a quoted line with a name under
-     it reads as a testimonial, and there is no one to credit. As a plain
-     statement of intent it claims nothing that isn't true. */
-  .statement {
-    background: var(--primary-wash);
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-    padding: 100px 20px 104px;
-    text-align: center;
-    margin-top: 60px;
-  }
-
-  .statement-inner { max-width: 900px; margin: 0 auto; }
-
-  .statement-line {
-    /* var(--font-display), not a hard-coded family: the page moved from
-       Fraunces to Geist, and naming the font here would have silently
-       fallen back to Georgia while everything around it changed. */
-    font-family: var(--font-display);
-    /* Larger than anything else on the page, including the hero, so it
-       reads as the thesis rather than as one more heading. Weight stays
-       light to match the rest of the type -- at this size the scale
-       carries the emphasis, and 600 would shout next to 450 headings. */
-    font-size: clamp(38px, 7vw, 66px);
-    font-weight: 450;
-    line-height: 1.05;
-    letter-spacing: -0.045em;
-    color: var(--ink);
-    margin: 0;
-    text-wrap: balance;
-  }
-
-  /* Geist has no italic worth using at display size, so the emphasis is
-     carried by colour and a slightly heavier stroke instead. */
-  .statement-line em {
-    font-style: normal;
-    font-weight: 550;
-    color: var(--primary);
-  }
-
-  .statement-sub {
-    margin: 26px auto 0;
-    max-width: 44ch;
-    font-size: 16.5px;
-    line-height: 1.7;
-    color: var(--dim);
-  }
-
-  /* A tonal panel, not a hard dark band. Two bugs came from the old
-     hard-coded #1A1207: h1,h2,h3 in theme.css sets color:var(--ink)
-     explicitly, which beats the inherited light colour, so the heading
-     rendered near-black on near-black; and in dark mode the panel was
-     within a shade of the page background, so it stopped reading as a
-     section at all. Theme variables fix both at once and survive a
-     palette change. */
-  .dark-section {
-    background: var(--bg-soft);
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-    padding: 96px 20px 104px;
-    margin-top: 60px;
-  }
-
-  .dark-section-content {
-    max-width: 1200px;
-    margin: 0 auto;
-  }
-
-  .dark-section h2 {
-    font-size: clamp(28px, 4vw, 40px);
-    font-weight: 450;
-    line-height: 1.2;
-    margin: 0 0 50px 0;
-    color: var(--ink);
-  }
-
-  .feature-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 40px;
-  }
-
-  @media (max-width: 800px) {
-    .feature-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .feature-item h3 {
-    font-size: 17px;
-    font-weight: 500;
-    margin: 0 0 10px 0;
-    color: var(--ink);
-  }
-
-  .feature-item p {
-    font-size: 14px;
-    line-height: 1.7;
-    color: var(--dim);
-    margin: 0;
-  }
-
-  /* Social proof / usage section */
-  .usage-section {
-    max-width: 1200px;
-    margin: 100px auto 0;
-    padding: 80px 20px 100px;
-  }
-
-  .usage-section h2 {
-    text-align: center;
-    font-size: clamp(28px, 4vw, 40px);
-    font-weight: 450;
-    margin-bottom: 64px;
-    /* No max-width cap here. Capping it at 22ch forced "Built for the
-       moment you're not / sure." -- a two-line break with one word
-       stranded, which is worse than the single line it had before.
-       text-wrap:balance in theme.css handles narrow viewports. */
-  }
-
-  /* Level cards. They avoid reading as a stock three-column row through
-     the clipped filing-tab corner, the stronger border and the hover lift
-     -- not through rotation, which just looked broken. */
-  .usage-examples {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 28px;
-    align-items: start;
-  }
-
-  @media (max-width: 900px) {
-    .usage-examples {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .usage-example {
-    padding: 26px 24px 28px;
-    background: var(--panel);
-    border: 1px solid var(--line-strong);
-    /* Clipped top-left corner echoes the hero card's filing-tab shape. */
-    border-radius: 3px 12px 12px 12px;
-    box-shadow: var(--shadow-sm);
-    transition: transform 220ms cubic-bezier(.2,.7,.3,1),
-                box-shadow 220ms cubic-bezier(.2,.7,.3,1);
-  }
-  .usage-example:hover{
-    transform:translateY(-4px);
-    box-shadow:var(--shadow-lg);
-  }
-
-  .usage-example .scenario {
-    font-family: var(--font-display);
-    font-size: 17px;
-    font-weight: 500;
-    color: var(--ink);
-    margin-bottom: 12px;
-    line-height: 1.35;
-    text-wrap: balance;
-  }
-
-  .usage-example .result {
+  .screen {
+    height: 100%;
+    border-radius: 42px;
+    overflow: hidden;
+    position: relative;
+    display: flex; flex-direction: column;
+    font-family: var(--font-body);
     font-size: 13px;
-    color: var(--dim);
-    line-height: 1.6;
+    line-height: 1.35;
   }
-
-  /* Bottom CTA */
-  .bottom-cta {
-    max-width: 1200px;
-    margin: 60px auto 0;
-    padding: 80px 20px 100px;
-    text-align: center;
+  .island {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    width: 94px; height: 27px; border-radius: 20px; background: #000; z-index: 3;
   }
-
-  .bottom-cta h2 {
-    font-size: clamp(28px, 4vw, 40px);
-    font-weight: 450;
-    margin-bottom: 12px;
+  .status {
+    height: 48px; flex-shrink: 0;
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 4px 28px 0; font-size: 13.5px; font-weight: 600;
   }
+  .status .bars { letter-spacing: 1px; font-size: 11px; }
 
-  .bottom-cta p {
-    font-size: 16px;
-    color: var(--dim);
-    margin-bottom: 32px;
+  /* Messages app, in its own light look whatever the site theme is. */
+  .screen.msgs { background: #FFFFFF; color: #000000; }
+  .msgs-head {
+    text-align: center; padding: 2px 0 10px;
+    border-bottom: 0.5px solid #D8D8DC; flex-shrink: 0;
   }
-
-  /* FAQ moved to simple list at bottom */
-  .faq-section {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 80px 20px;
+  .msgs-avatar {
+    width: 44px; height: 44px; border-radius: 50%; margin: 0 auto 4px;
+    background: linear-gradient(#A5A5AB, #85858B);
+    display: flex; align-items: center; justify-content: center;
   }
-
-  .faq-section h2 {
-    font-size: clamp(24px, 3vw, 32px);
-    font-weight: 450;
-    margin-bottom: 40px;
+  .msgs-name { font-size: 11.5px; color: #1C1C1E; }
+  .msgs-body { flex: 1; padding: 10px 10px 0; overflow: hidden; }
+  .msgs-time { text-align: center; font-size: 10.5px; color: #8E8E93; margin: 4px 0 10px; }
+  .bubble {
+    max-width: 82%; padding: 8px 12px; border-radius: 18px;
+    font-size: 13.5px; line-height: 1.32; margin-bottom: 4px;
+    overflow-wrap: anywhere;
   }
-
-  .faq-item {
-    margin-bottom: 32px;
-    border-top: 1px solid var(--line);
-    padding-top: 24px;
+  .bubble.in { background: #E9E9EB; color: #000; border-bottom-left-radius: 6px; }
+  .bubble .lnk { color: #0A60FF; text-decoration: underline; }
+  .msgs-menu {
+    display: inline-flex; margin: 8px 0 0 6px;
+    background: rgba(30,30,32,0.92); color: #FFFFFF;
+    border-radius: 12px; font-size: 12.5px; overflow: hidden;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.25);
   }
-
-  .faq-item:first-child {
-    border-top: none;
-    padding-top: 0;
+  .msgs-menu span { padding: 8px 12px; border-right: 0.5px solid rgba(255,255,255,0.2); }
+  .msgs-menu span:last-child { border-right: 0; }
+  .msgs-menu .on { background: rgba(255,255,255,0.16); }
+  .msgs-input {
+    margin: 8px 10px 22px; border: 1px solid #D1D1D6; border-radius: 18px;
+    padding: 7px 12px; font-size: 12.5px; color: #A1A1A6; flex-shrink: 0;
   }
+  .msgs-warn { font-size: 10.5px; color: #8E8E93; text-align: center; margin: 10px 8px 0; }
 
-  .faq-q {
-    font-weight: 500;
-    font-size: 15px;
-    color: var(--ink);
-    margin-bottom: 8px;
+  /* CatPhish's own screens: always the dark brand look, like the art. */
+  .screen.cp { background: #14100C; color: #F4EEE6; }
+  .cp-bar {
+    display: flex; align-items: center; gap: 8px; padding: 0 18px 12px;
+    border-bottom: 1px solid #2C241C; flex-shrink: 0;
   }
+  .cp-bar img { width: 24px; height: 24px; border-radius: 50%; }
+  .cp-bar b { font-family: var(--font-display); font-weight: 400; font-size: 17px; }
+  .cp-bar b span { color: #E38A2E; }
+  .cp-bar .url { margin-left: auto; font-size: 10.5px; color: #958A7D; }
+  .cp-body { padding: 14px 16px; flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 10px; }
+  .cp-label { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #958A7D; }
+  .cp-card { background: #221B15; border: 1px solid #332A21; border-radius: 16px; padding: 12px 13px; }
+  .cp-verdict { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .cp-score { font-family: var(--font-display); font-size: 40px; line-height: 1; letter-spacing: -0.02em; }
+  .cp-score small { font-size: 15px; color: #958A7D; }
+  .cp-stamp { background: rgba(217,112,90,0.16); color: #E8826B; font-weight: 700;
+    font-size: 11px; letter-spacing: 0.06em; padding: 5px 10px; border-radius: 999px; }
+  .cp-find { display: flex; gap: 9px; align-items: flex-start; font-size: 12.5px; line-height: 1.35; color: #E9E1D6; }
+  .cp-find + .cp-find { margin-top: 8px; }
+  .cp-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; background: #D9705A; }
+  .cp-dot.warn { background: #D9A94E; }
+  .cp-hop { display: flex; gap: 10px; align-items: flex-start; font-size: 12px; line-height: 1.3; }
+  .cp-hop + .cp-hop { margin-top: 9px; }
+  .cp-hop .n { width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+    background: #2E251D; color: #E38A2E; font-size: 10.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; }
+  .cp-hop .u { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; overflow-wrap: anywhere; color: #F4EEE6; }
+  .cp-hop .c { font-size: 10.5px; color: #958A7D; }
+  .cp-hop.last .n { background: #E38A2E; color: #1A1207; }
+  /* The "screenshot" is a fictional parcel company's payment page, drawn
+     small. Deliberately not a real brand. */
+  .shot { border-radius: 10px; overflow: hidden; background: #F5F3EE; color: #222; border: 1px solid #332A21; }
+  .shot-top { background: #3D4F7A; color: #fff; font-size: 10.5px; font-weight: 700; padding: 6px 9px; letter-spacing: 0.02em; }
+  .shot-body { padding: 8px 9px 10px; font-size: 9.5px; }
+  .shot-field { background: #fff; border: 1px solid #D5D2CB; border-radius: 4px; padding: 4px 6px; margin-top: 5px; color: #9A968E; }
+  .shot-btn { margin-top: 7px; background: #3D4F7A; color: #fff; border-radius: 4px; text-align: center; padding: 5px; font-weight: 700; }
+  .cp-next { font-size: 12px; color: #BDB2A5; line-height: 1.45; }
+  .cp-next b { color: #F4EEE6; font-weight: 600; }
+  .cp-verdict { flex-wrap: wrap; }
+  .cp-meter { flex-basis: 100%; height: 5px; border-radius: 99px; background: #3A2D22; overflow: hidden; }
+  .cp-meter i { display: block; width: 94%; height: 100%; border-radius: inherit; background: #E8826B; }
+  .cp-live { text-transform: none; letter-spacing: 0; color: #E38A2E; margin-left: 4px; }
+  .typing { display: inline-flex; gap: 4px; background: #E9E9EB; border-radius: 18px;
+    border-bottom-left-radius: 6px; padding: 11px 13px; margin-bottom: 4px; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: #8E8E93;
+    animation: typingDot 1.2s infinite ease-in-out; }
+  .typing i:nth-child(2) { animation-delay: .15s; }
+  .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes typingDot { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+  .touch { position: absolute; top: 198px; left: 92px; width: 46px; height: 46px; border-radius: 50%;
+    background: rgba(10,96,255,0.16); border: 2px solid rgba(10,96,255,0.45); z-index: 4; pointer-events: none; }
+  .toast { position: absolute; left: 0; right: 0; bottom: 74px; margin: 0 auto; width: max-content; max-width: 86%;
+    background: rgba(30,30,32,0.92); color: #FFFFFF; font-size: 11.5px; padding: 8px 14px;
+    border-radius: 999px; z-index: 4; box-shadow: 0 8px 20px rgba(0,0,0,0.25); }
+  .shot { position: relative; }
 
-  .faq-a {
-    font-size: 14px;
-    color: var(--dim);
-    line-height: 1.7;
+  /* ------------------------------------------------- phone animations */
+  /* Each phone plays its story as a loop once it scrolls into view; the
+     script adds .anim and sets .on per step (see data-play). Without the
+     script, or with reduced motion, .anim is never added and the phone
+     shows its finished screen, so the content is never hidden. Elements
+     that exist only mid-story (typing dots, the finger, the toast) are
+     hidden in that finished screen. */
+  .phone:not(.anim) [data-until] { display: none; }
+  .phone.anim [data-step], .phone.anim [data-until] {
+    opacity: 0; transform: translateY(10px) scale(0.98);
+    transition: opacity .45s var(--ease), transform .45s var(--ease);
   }
+  .phone.anim .on { opacity: 1; transform: none; }
+  /* The typing dots make room for the text that replaces them. */
+  .phone.anim .typing:not(.on) { display: none; }
+  /* Long-press: the bubble dips under the finger, the finger ripples. */
+  .phone.anim .bubble { transition: opacity .45s var(--ease), transform .3s var(--ease), box-shadow .3s; }
+  .phone.anim .bubble.lit { transform: scale(0.97); box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
+  .phone.anim .touch { transform: scale(0.4); }
+  .phone.anim .touch.on { transform: scale(1); animation: touchRing 1s ease-out .2s infinite; }
+  @keyframes touchRing { 0% { box-shadow: 0 0 0 0 rgba(10,96,255,0.35); } 100% { box-shadow: 0 0 0 16px rgba(10,96,255,0); } }
+  .phone.anim .msgs-menu .on { background: transparent; transition: background .25s; }
+  .phone.anim .msgs-menu .on.lit { background: rgba(255,255,255,0.16); }
+  /* Each hop's number pulses as the tracer reaches it. */
+  .phone.anim .cp-hop.on .n { animation: hopPulse .9s ease-out; }
+  @keyframes hopPulse { 0% { box-shadow: 0 0 0 0 rgba(227,138,46,0.6); } 100% { box-shadow: 0 0 0 10px rgba(227,138,46,0); } }
+  .phone.anim .cp-live.on { animation: livePulse 1s ease-in-out infinite; }
+  @keyframes livePulse { 50% { opacity: .45; } }
+  /* The sandbox screenshot gets one amber scan line passing over it. */
+  .shot::after { content: ''; position: absolute; left: 0; right: 0; top: -40%; height: 40%;
+    background: linear-gradient(180deg, transparent, rgba(227,138,46,0.38), transparent); opacity: 0; }
+  .phone.anim .shot.on::after { animation: shotScan 1.3s ease-in-out .25s both; }
+  @keyframes shotScan { 0% { top: -40%; opacity: 1; } 100% { top: 100%; opacity: 1; } }
+  /* The verdict stamps in, and the meter fills as the score counts up. */
+  .phone.anim .cp-stamp.on { animation: stampPop .4s var(--ease); }
+  @keyframes stampPop { 0% { transform: scale(1.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  .phone.anim .cp-meter i { opacity: 1; transform: scaleX(0); transform-origin: left; transition: transform 1s var(--ease); }
+  .phone.anim .cp-meter i.on { transform: scaleX(1); }
 
-  /* Scrollable code block styles */
-  .code-example {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 20px;
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 12px;
-    line-height: 1.8;
-    color: var(--dim);
-    overflow-x: auto;
+  /* ------------------------------------------------------------ trio */
+  .center-head { text-align: center; max-width: 760px; margin: 0 auto 56px; }
+  .center-head h2 { font-size: clamp(32px, 3.6vw, 46px); line-height: 1.1; }
+  .center-head p { color: var(--dim); font-size: 16px; line-height: 1.6; margin: 18px auto 0; max-width: 62ch; }
+  .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+  @media (max-width: 900px) { .trio { grid-template-columns: 1fr; max-width: 420px; margin: 0 auto; } }
+  .trio-item h3 { font-family: var(--font-display); font-size: 19px; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .trio-item > p { color: var(--dim); font-size: 14.5px; line-height: 1.55; margin: 0 0 18px; min-height: 4.6em; }
+  /* Three phones cropped to just their top halves: the top of a CatPhish
+     screen, cut off by the card. */
+  .crop {
+    height: 230px; overflow: hidden; border-radius: 30px 30px 18px 18px;
+    background: #14100C; color: #F4EEE6; border: 1px solid #332A21;
+    padding: 16px 14px; font-family: var(--font-body); font-size: 12.5px;
+    box-shadow: var(--shadow);
   }
+  .crop-top { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 14px; }
+  .crop-top img { width: 30px; height: 30px; border-radius: 50%; }
+  .crop-top span { font-size: 11px; color: #958A7D; }
+  .kv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid #2C241C; }
+  .kv:last-child { border-bottom: 0; }
+  .kv .k { color: #958A7D; }
+  .kv .v { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11.5px; text-align: right; overflow-wrap: anywhere; }
+  .v.bad { color: #E8826B; } .v.ok { color: #6FBFA9; } .v.warn { color: #D9A94E; }
+  .trio-item .more-link { display: inline-block; margin-top: 16px; }
 
-  .code-example .keyword { color: var(--primary); }
-  .code-example .string { color: var(--teal); }
-  .code-example .comment { color: var(--faint); }
+  /* ----------------------------------------------------------- moments */
+  .moments { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+  @media (max-width: 900px) { .moments { grid-template-columns: 1fr; } }
+  .moment { border-top: 1px solid var(--line-strong); padding-top: 22px; }
+  .moment q { display: block; font-family: var(--font-display); font-size: 22px; line-height: 1.25; quotes: none; margin-bottom: 12px; }
+  .moment p { color: var(--dim); font-size: 14.5px; line-height: 1.6; margin: 0; }
+
+  /* ------------------------------------------------------------- trust */
+  .trust-sub { color: var(--dim); text-align: center; font-size: 16px; margin: 14px 0 0; }
+  .stats {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    margin-top: 48px;
+  }
+  .stat { text-align: center; padding: 34px 16px; border-left: 1px solid var(--line); }
+  .stat:first-child { border-left: 0; }
+  .stat b { display: block; font-family: var(--font-display); font-weight: 400; font-size: clamp(34px, 3.4vw, 46px); line-height: 1.05; letter-spacing: -0.02em; color: var(--ink); }
+  .stat span { display: block; margin-top: 8px; font-size: 13px; color: var(--faint); line-height: 1.4; }
+  @media (max-width: 760px) {
+    .stats { grid-template-columns: 1fr 1fr; }
+    .stat:nth-child(3) { border-left: 0; }
+    .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+  }
+  .accordions { display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; margin-top: 28px; }
+  @media (max-width: 760px) { .accordions { grid-template-columns: 1fr; } }
+
+  /* One accordion style for the trust band and the FAQ: a native
+     <details>, so it opens with the keyboard and works with no script. */
+  details.acc { border-bottom: 1px solid var(--line); }
+  details.acc summary {
+    list-style: none; cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    padding: 18px 0; font-family: var(--font-display); font-size: 18px; color: var(--ink);
+  }
+  details.acc summary::-webkit-details-marker { display: none; }
+  details.acc summary::after {
+    content: '+'; font-family: var(--font-body); font-size: 20px; color: var(--faint);
+    transition: transform 0.2s var(--ease);
+  }
+  details.acc[open] summary::after { transform: rotate(45deg); }
+  details.acc .acc-body { color: var(--dim); font-size: 15px; line-height: 1.65; padding: 0 0 20px; max-width: 70ch; }
+
+  /* ----------------------------------------------------- plans / thesis */
+  /* "Catch the phish first" is the biggest line on the page: it is the
+     product's thesis, and this slot is where the eye lands after the
+     trust band. */
+  .thesis h2 { font-size: clamp(44px, 6.4vw, 84px); line-height: 1; letter-spacing: -0.035em; }
+  .thesis h2 em { font-style: normal; color: var(--primary); }
+  .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; max-width: 820px; margin: 0 auto; }
+  @media (max-width: 760px) { .plans { grid-template-columns: 1fr; } }
+  .plan {
+    border: 1px solid var(--line-strong); border-radius: 28px; padding: 28px 28px 26px;
+    background: linear-gradient(180deg, var(--panel), var(--bg));
+    display: flex; flex-direction: column;
+  }
+  .plan .plan-kicker { font-size: 13px; color: var(--faint); }
+  .plan h3 { font-family: var(--font-display); font-size: 28px; margin: 4px 0 6px; }
+  .plan .plan-lead { color: var(--dim); font-size: 14.5px; margin: 0 0 18px; }
+  .plan .price { font-family: var(--font-display); font-size: 52px; line-height: 1; letter-spacing: -0.03em; }
+  .plan .price small { font-size: 16px; color: var(--faint); letter-spacing: 0; }
+  .plan ul { list-style: none; padding: 0; margin: 20px 0 26px; font-size: 14px; color: var(--dim); }
+  .plan li { padding: 7px 0; border-top: 1px solid var(--line); }
+  .plan .btn { margin-top: auto; justify-content: center; }
+
+  /* -------------------------------------------------------------- faq */
+  .faq { max-width: 780px; margin: 0 auto; }
+  .faq details.acc:first-of-type { border-top: 1px solid var(--line); }
+
+  /* ------------------------------------------------------- closing cta */
+  .closing { text-align: center; }
+  .closing h2 { font-size: clamp(34px, 4vw, 52px); }
+  .closing p { color: var(--dim); font-size: 17px; margin: 16px auto 30px; max-width: 40ch; }
+  /* margin auto, not 0: it inherits the 40ch max-width above, so a zero
+     side margin parked the whole block against the left edge. */
+  .closing .fine { font-size: 13px; color: var(--faint); margin: 18px auto 0; }
+
+  .section { padding: 110px 0; }
+  .section.tight { padding: 80px 0; }
+
+  /* ----------------------------------------------------------- footer */
+  .site-foot { border-top: 1px solid var(--line); padding: 56px 0 36px; margin-top: 40px; font-size: 14px; }
+  .foot-grid { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 32px; }
+  @media (max-width: 760px) { .foot-grid { grid-template-columns: 1fr 1fr; } .foot-brand { grid-column: 1 / -1; } }
+  .foot-brand p { color: var(--dim); margin: 12px 0 0; max-width: 28ch; line-height: 1.5; }
+  .foot-brand .brand { justify-self: start; }
+  .foot-col h4 { font-family: var(--font-body); font-size: 13px; font-weight: 500; color: var(--faint); margin: 0 0 12px; }
+  .foot-col a { display: block; color: var(--ink); font-family: var(--font-display); font-size: 15px; padding: 4px 0; }
+  .foot-col a:hover { color: var(--primary); text-decoration: none; }
+  .foot-base { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 48px; color: var(--faint); font-size: 13px; }
+
+  /* ---------------------------------------------------- floating pill */
+  /* The floating call-to-action pill: fixed at the bottom centre once the hero's
+     own buttons have scrolled away, hidden again at the closing call to
+     action so there are never two of the same button on screen. */
+  .float-cta {
+    position: fixed; left: 50%; bottom: 22px; z-index: 30;
+    transform: translate(-50%, 140%);
+    /* Centred with left:50% it only gets half the viewport to size into,
+       so on a phone the label wrapped onto two lines. */
+    white-space: nowrap;
+    transition: transform 0.45s var(--ease);
+    box-shadow: 0 12px 30px -8px rgba(0,0,0,0.6);
+  }
+  .float-cta.show { transform: translate(-50%, 0); }
 </style>
 </head>
 <body>
 <div id="topbar"></div>
 
-<!-- Hero with asymmetric layout -->
-<div class="hero-wrap">
-  <div class="hero-content">
-    <div class="hero-left">
-      <h1>Know if that email is actually from your bank.</h1>
-      <p class="subheading">
-        Phishing emails are getting smarter. CatPhish gives you the tools a security analyst uses to investigate them—in seconds, for free.
-      </p>
-      <div class="hero-cta">
-        <a href="/login?mode=signup" class="btn primary">Try it free →</a>
-        <a href="#how" class="btn">See how it works</a>
-      </div>
+<!-- ================================================================ hero -->
+<header class="hero">
+  <img class="hero-art" src="/static/art/hero-night.svg" alt="">
+  <div class="hero-copy">
+    <h1 aria-label="Know if that email or text is real.">
+      Know if that <span class="rot" id="rot" aria-hidden="true">email</span><br>is real.
+    </h1>
+    <div class="hero-ctas" id="heroCtas">
+      <a href="/scan" class="btn light lg">Scan a message</a>
+      <a href="#how" class="btn light lg">
+        <img class="btn-icon" src="/static/favicon.svg" alt="">See how it works
+      </a>
     </div>
-
-    <div class="hero-right">
-      <div class="header">Case #0234</div>
-      <div class="line"><b>From:</b> "Chase Bank" &lt;secure-verify@chase-alert.com&gt;</div>
-      <div class="line"><b>Subject:</b> Urgent: Verify your account</div>
-      <div class="line" style="margin-top: 16px;"><b>Checks:</b></div>
-      <div class="line"><span class="flag">✗</span> <b>SPF:</b> Failed (real Chase uses SPF)</div>
-      <div class="line"><span class="flag">✗</span> <b>Sender IP:</b> Not Chase's network</div>
-      <div class="line"><span class="flag">✗</span> <b>Domain:</b> chase-alert.com (not chase.com)</div>
-      <div class="line"><span class="success">✓</span> <b>Link target:</b> Known phishing site</div>
-      <div class="line" style="margin-top: 16px; display:flex; align-items:center; gap:10px;"><b>Verdict:</b> <span class="stamp bad">MALICIOUS</span></div>
-      <div class="line"><b>Risk score:</b> 89/100</div>
-    </div>
+    <p class="hero-note">Free. Paste an email or a text and get a verdict with every reason shown.</p>
   </div>
-</div>
+</header>
 
-<!-- How it works: simple 3 step explanation -->
-<section class="section-two-col" id="how">
-  <div>
-    <h2>Three things we check that most people miss.</h2>
-    <p class="description">
-      Every phishing email has tells. We automate what security analysts do manually.
-    </p>
-  </div>
-
-  <div>
-    <ul class="list">
-      <li>
-        <strong>Is the sender actually who they claim?</strong>
-        We verify SPF/DKIM/DMARC authentication records and recover the real sender IP. Fake senders get caught here.
-      </li>
-      <li>
-        <strong>Where do the links actually go?</strong>
-        Typosquats like "paypa1.com" (L instead of 1) and homoglyph attacks are common. We catch them and check against threat intelligence (VirusTotal, URLhaus, AbuseIPDB).
-      </li>
-      <li>
-        <strong>Is there a real person behind this?</strong>
-        Legitimate companies use shortcodes and verified domains. Scammers use unregistered domains and generic gateways. We score the entire chain.
-      </li>
+<!-- ======================================================= catch strip -->
+<!-- The scams people actually get, scrolling past like a ticker. Written
+     once for screen readers as a plain list; the duplicate copy that makes
+     the loop seamless is hidden from them. -->
+<section class="catch" aria-label="Scams CatPhish checks for">
+  <div class="catch-track">
+    <ul class="catch-list">
+      <li>Parcel redelivery fees</li><li>Fake bank fraud alerts</li>
+      <li>Supplier bank details changed</li><li>Account suspended</li>
+      <li>Tax refund texts</li><li>Toll and parking fines</li>
+      <li>&ldquo;Hi Mum, new number&rdquo;</li><li>Password reset lures</li>
+      <li>Crypto giveaways</li><li>Fake job offers</li>
+      <li>Prize and survey scams</li><li>Fake invoices</li>
+    </ul>
+    <ul class="catch-list" aria-hidden="true">
+      <li>Parcel redelivery fees</li><li>Fake bank fraud alerts</li>
+      <li>Supplier bank details changed</li><li>Account suspended</li>
+      <li>Tax refund texts</li><li>Toll and parking fines</li>
+      <li>&ldquo;Hi Mum, new number&rdquo;</li><li>Password reset lures</li>
+      <li>Crypto giveaways</li><li>Fake job offers</li>
+      <li>Prize and survey scams</li><li>Fake invoices</li>
     </ul>
   </div>
 </section>
 
-<!-- The thesis of the whole product, given its own band. -->
-<section class="statement">
-  <div class="statement-inner">
-    <p class="statement-line">Make security <em>easy</em>.</p>
-    <p class="statement-sub">
-      Not simplified, not dumbed down &mdash; just done for you. The same
-      investigation a security team would run, in seconds, for free.
-    </p>
-  </div>
-</section>
-
-<!-- What you get: dark section -->
-<div class="dark-section">
-  <div class="dark-section-content">
-    <h2>What you actually get.</h2>
-
-    <div class="feature-grid">
-      <div class="feature-item">
-        <h3>A real risk score.</h3>
-        <p>Not "this might be phishing" — a 0–100 score with every finding explained. You can understand exactly why an email flagged.</p>
-      </div>
-      <div class="feature-item">
-        <h3>An exportable report.</h3>
-        <p>Markdown or JSON. Defanged links (hxxp instead of http). Everything formatted for your IT team, your bank's fraud line, or Canada's anti-fraud centre.</p>
-      </div>
-      <div class="feature-item">
-        <h3>Works offline or online.</h3>
-        <p>Your email never leaves your device if you don't want it to. Run heuristics-only (no internet), or let us check against live threat databases.</p>
-      </div>
-      <div class="feature-item">
-        <h3>Handles SMS too.</h3>
-        <p>Smishing emails (text message phishing) are on the rise. Same analysis, different signals.</p>
+<main>
+<!-- ======================================================= feature: paste -->
+<div class="shell">
+  <section class="feature reveal" id="how">
+    <div class="feature-text">
+      <h2>Got a text that feels off?</h2>
+      <p>Long-press it, copy it, and paste it into CatPhish. Texts and emails
+        both work. For an email, paste the original source and we read the
+        headers too, which is where most fakes give themselves away.</p>
+      <a class="more-link" href="#faq-source">How to get an email's source &rarr;</a>
+    </div>
+    <div class="feature-phone">
+      <!-- data-play: milliseconds before each step of the loop. Steps:
+           1 typing, 2 first text, 3 second text, 4 finger presses the
+           first text, 5 menu opens, 6 Copy chosen, 7 toast gone. -->
+      <div class="phone" aria-label="A scam text message on a phone"
+           data-play="700,1300,1000,900,700,700,1200">
+        <div class="screen msgs">
+          <div class="island"></div>
+          <div class="status"><span>9:41</span><span class="bars">&#9679;&#9679;&#9679;&#9679;</span></div>
+          <div class="msgs-head">
+            <div class="msgs-avatar">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><circle cx="12" cy="8.5" r="4.5"/><path d="M3.5 21c1-4.6 4.4-7 8.5-7s7.5 2.4 8.5 7z"/></svg>
+            </div>
+            <div class="msgs-name">+1 (604) 555-0199 &rsaquo;</div>
+          </div>
+          <div class="msgs-body">
+            <div class="msgs-time">Text Message<br>Today 9:12 AM</div>
+            <div class="typing" data-step="1" data-until="2" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="bubble in" data-step="2" data-lit="4" data-lit-until="6">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee. Pay within 24h to avoid return: <span class="lnk">parcelpost-redeliver.top/p/8KQ2</span></div>
+            <div class="bubble in" data-step="3">Reply Y, then reopen this message to activate the link.</div>
+            <div class="msgs-menu" data-step="5"><span class="on" data-lit="6">Copy</span><span>Reply</span><span>More&hellip;</span></div>
+            <div class="msgs-warn" data-step="3">The sender is not in your contact list.</div>
+          </div>
+          <div class="msgs-input">Text Message</div>
+          <div class="touch" data-step="4" data-until="6" aria-hidden="true"></div>
+          <div class="toast" data-step="6" data-until="7" aria-hidden="true">Copied. Now paste it into CatPhish</div>
+        </div>
       </div>
     </div>
-  </div>
+  </section>
+
+  <!-- ===================================================== feature: links -->
+  <section class="feature flip reveal">
+    <div class="feature-text">
+      <h2>See where the link really goes</h2>
+      <p>CatPhish follows every redirect, hop by hop, then opens the page it
+        lands on in a throwaway browser on our server, never on your phone.
+        You get the whole chain, a screenshot, and whether the page asks for
+        a password or a card.</p>
+      <a class="more-link" href="#faq-links">What the sandbox looks at &rarr;</a>
+    </div>
+    <div class="feature-phone">
+      <!-- Steps: 1-3 each hop is followed, 4 the landing page is opened
+           and scanned, 5 the finding. -->
+      <div class="phone" aria-label="CatPhish showing where a link redirects"
+           data-play="600,900,900,1000,1500">
+        <div class="screen cp">
+          <div class="island"></div>
+          <div class="status"><span>9:42</span><span class="bars">&#9679;&#9679;&#9679;&#9679;</span></div>
+          <div class="cp-bar"><img src="/static/favicon.svg" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
+          <div class="cp-body">
+            <div class="cp-label">Where the link went <span class="cp-live" data-until="4">following&hellip;</span></div>
+            <div class="cp-card">
+              <div class="cp-hop" data-step="1"><span class="n">1</span><div><div class="u">parcelpost-redeliver[.]top/p/8KQ2</div><div class="c">302, sent on</div></div></div>
+              <div class="cp-hop" data-step="2"><span class="n">2</span><div><div class="u">trk-gate[.]xyz/r?id=8KQ2</div><div class="c">301, sent on</div></div></div>
+              <div class="cp-hop last" data-step="3"><span class="n">3</span><div><div class="u">pay-parcelpost[.]top/checkout</div><div class="c">Landed. Different site from the one in the text</div></div></div>
+            </div>
+            <div class="cp-label" data-step="4">Screenshot from our sandbox</div>
+            <div class="shot" data-step="4" aria-hidden="true">
+              <div class="shot-top">ParcelPost &middot; Redelivery</div>
+              <div class="shot-body">
+                Pay the $1.99 fee to reschedule.
+                <div class="shot-field">Card number</div>
+                <div class="shot-field">MM / YY &nbsp;&nbsp; CVV</div>
+                <div class="shot-btn">Pay $1.99</div>
+              </div>
+            </div>
+            <div class="cp-find" data-step="5"><span class="cp-dot"></span>Asks for a payment card</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =================================================== feature: verdict -->
+  <section class="feature reveal">
+    <div class="feature-text">
+      <h2>Get a verdict you can explain</h2>
+      <p>A risk score from 0 to 100 with every finding spelled out, plain next
+        steps, and a report you can export for your bank's fraud team or your
+        IT department. Links stay defanged everywhere, so nobody clicks one by
+        accident.</p>
+      <a class="more-link" href="/scan">Open the scanner &rarr;</a>
+    </div>
+    <div class="feature-phone">
+      <!-- Steps: 1 the score counts up, 2 the verdict stamps, 3-7 the
+           findings behind it, 8 what to do. -->
+      <div class="phone" aria-label="CatPhish verdict for the scam text"
+           data-play="600,1100,500,450,450,450,450,700">
+        <div class="screen cp">
+          <div class="island"></div>
+          <div class="status"><span>9:42</span><span class="bars">&#9679;&#9679;&#9679;&#9679;</span></div>
+          <div class="cp-bar"><img src="/static/favicon.svg" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
+          <div class="cp-body">
+            <div class="cp-card cp-verdict" data-step="1">
+              <div class="cp-score"><span data-count="94">94</span><small>/100</small></div>
+              <span class="cp-stamp" data-step="2">MALICIOUS</span>
+              <div class="cp-meter" aria-hidden="true"><i data-step="1"></i></div>
+            </div>
+            <div class="cp-card">
+              <div class="cp-find" data-step="3"><span class="cp-dot"></span>Link domain was registered 2 days ago</div>
+              <div class="cp-find" data-step="4"><span class="cp-dot"></span>Lands on a different site after 3 redirects</div>
+              <div class="cp-find" data-step="5"><span class="cp-dot"></span>Final page asks for card details</div>
+              <!-- Only findings the scanner really produces for this text:
+                   run the sample through scan_sms and these all appear. -->
+              <div class="cp-find" data-step="6"><span class="cp-dot warn"></span>Pressure wording to pay fast</div>
+              <div class="cp-find" data-step="7"><span class="cp-dot warn"></span>Sent from a regular number, not a shortcode</div>
+            </div>
+            <div class="cp-card cp-next" data-step="8">
+              <b>What to do:</b> don't pay or reply. Delete it, and report it
+              by forwarding to 7726 (SPAM).
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
 </div>
 
-<!-- Real use cases -->
-<section class="usage-section" id="usage">
-  <h2>Built for the moment you're not sure.</h2>
-
-  <div class="usage-examples">
-    <div class="usage-example">
-      <div class="scenario">"Is this really my bank?"</div>
-      <div class="result">
-        The logo is right, the wording is close, the link looks almost correct. Paste it in and find out which of those three is lying.
-      </div>
+<!-- ================================================================ trio -->
+<section class="section" id="checks">
+  <div class="shell">
+    <div class="center-head reveal">
+      <h2>Three more things<br>CatPhish checks</h2>
+      <p>Out of 40+ detection checks in all. Now supports Arabic, Chinese,
+        English, French, German, Hindi, Italian, Portuguese, Russian and
+        Spanish.</p>
     </div>
-    <div class="usage-example">
-      <div class="scenario">"My mum forwarded me this."</div>
-      <div class="result">
-        You're the family's tech support. Run it, export the report, and send back something more convincing than "looks fake to me."
+    <div class="trio">
+      <div class="trio-item reveal">
+        <h3>Who really sent it</h3>
+        <p>SPF, DKIM and DMARC tell you whether the sender's domain approved
+          this email. A fake &ldquo;bank&rdquo; usually fails all three.</p>
+        <div class="crop">
+          <div class="crop-top"><img src="/static/favicon.svg" alt=""><span>Sender check</span></div>
+          <div class="kv"><span class="k">From</span><span class="v">alerts@northbank-secure[.]co</span></div>
+          <div class="kv"><span class="k">SPF</span><span class="v bad">fail</span></div>
+          <div class="kv"><span class="k">DKIM</span><span class="v bad">none</span></div>
+          <div class="kv"><span class="k">DMARC</span><span class="v bad">fail</span></div>
+          <div class="kv"><span class="k">Sent from</span><span class="v warn">not the bank's network</span></div>
+        </div>
+        <a class="more-link" href="/scan">Check an email &rarr;</a>
       </div>
-    </div>
-    <div class="usage-example">
-      <div class="scenario">"An invoice arrived from a supplier."</div>
-      <div class="result">
-        Same sender name, new bank details. Header authentication and domain age answer that faster than a phone call does.
+      <div class="trio-item reveal">
+        <h3>Lookalike domains</h3>
+        <p>A 1 for an l, an rn for an m, letters from another alphabet that
+          look identical. CatPhish compares every link against the brands
+          scammers copy most.</p>
+        <div class="crop">
+          <div class="crop-top"><img src="/static/favicon.svg" alt=""><span>Link check</span></div>
+          <div class="kv"><span class="k">Link</span><span class="v bad">paypa1[.]com</span></div>
+          <div class="kv"><span class="k">Looks like</span><span class="v">paypal.com</span></div>
+          <div class="kv"><span class="k">Trick</span><span class="v warn">1 in place of l</span></div>
+          <div class="kv"><span class="k">Link</span><span class="v bad">rnicrosoft[.]help</span></div>
+          <div class="kv"><span class="k">Trick</span><span class="v warn">rn in place of m</span></div>
+        </div>
+        <a class="more-link" href="/scan">Check a link &rarr;</a>
+      </div>
+      <div class="trio-item reveal">
+        <h3>How old the domain is</h3>
+        <p>Scam sites are usually days old. CatPhish looks up when each link's
+          domain was registered, straight from the registry.</p>
+        <div class="crop">
+          <div class="crop-top"><img src="/static/favicon.svg" alt=""><span>Domain age</span></div>
+          <div class="kv"><span class="k">Domain</span><span class="v">parcelpost-redeliver[.]top</span></div>
+          <div class="kv"><span class="k">Registered</span><span class="v bad">2 days ago</span></div>
+          <div class="kv"><span class="k">Domain</span><span class="v">paypal.com</span></div>
+          <div class="kv"><span class="k">Registered</span><span class="v ok">1999</span></div>
+        </div>
+        <a class="more-link" href="/scan">Check a domain &rarr;</a>
       </div>
     </div>
   </div>
 </section>
 
-<!-- Privacy: trust note -->
-<section class="section-two-col" id="trust" style="padding-top: 80px;">
-  <div>
-    <h2>Your email isn't our data.</h2>
-  </div>
-
-  <div>
-    <p class="description">
-      We analyse the message, store only the verdict and metadata, and discard the body. No emails are kept on our servers. Sign-in is Google-only (we never see your password).
-    </p>
-    <ul class="list" style="margin-top: 24px;">
-      <li><strong>Message bodies:</strong> Analysed and discarded immediately.</li>
-      <li><strong>Case history:</strong> Verdict, sender, subject, risk score only.</li>
-      <li><strong>Links:</strong> Opened only on our server, in a throwaway browser, never in yours. URLs stay defanged everywhere they're displayed. Offline mode skips this entirely.</li>
-      <li><strong>Passwords:</strong> We don't handle them.</li>
-    </ul>
-  </div>
-</section>
-
-<!-- FAQ -->
-<section class="faq-section" id="faq">
-  <h2>Questions people ask.</h2>
-
-  <div class="faq-item">
-    <div class="faq-q">How do I get the raw email?</div>
-    <div class="faq-a">
-      <strong>Gmail:</strong> Open the email → ⋮ (menu) → "Show original" → copy everything.
-      <br><strong>Outlook:</strong> Open the email → ⋯ (menu) → "View" → "View message source" → copy everything.
-      <br>Paste it into our scanner. That's it.
-    </div>
-  </div>
-
-  <div class="faq-item">
-    <div class="faq-q">Do you actually check against threat intel?</div>
-    <div class="faq-a">
-      Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. All lookups are optional—run fully offline if you prefer.
-    </div>
-  </div>
-
-  <div class="faq-item">
-    <div class="faq-q">What if I just want heuristics?</div>
-    <div class="faq-a">
-      Check the "offline" box. We'll still catch typosquats, homoglyphs, suspicious TLDs, and auth failures. No internet calls needed.
-    </div>
-  </div>
-
-  <div class="faq-item">
-    <div class="faq-q">Do you actually open the links?</div>
-    <div class="faq-a">
-      Yes — in a throwaway headless browser on our server, never in your browser. You get a screenshot of the page, where the link really ended up, and whether it's asking for a password. That's the part you'd otherwise have to risk clicking to find out. Tick "offline" if you'd rather we didn't: opening a link tells the sender their message was read.
-    </div>
-  </div>
-
-  <div class="faq-item">
-    <div class="faq-q">What doesn't it do?</div>
-    <div class="faq-a">
-      We don't open attachments or run them. We don't do full behavioural malware analysis — for that, use Any.run or Joe Sandbox. And a clean verdict isn't a guarantee; it means nothing we check for showed up.
-    </div>
-  </div>
-
-  <div class="faq-item">
-    <div class="faq-q">How is this different from my email provider's spam filter?</div>
-    <div class="faq-a">
-      Your email provider catches obvious spam. We catch sophisticated phishing that already landed in your inbox—things that look legitimate but aren't. Your provider says "blocked." We say "why."
+<!-- ============================================================= moments -->
+<section class="section tight">
+  <div class="shell">
+    <div class="center-head reveal"><h2>Built for the moment you're not sure</h2></div>
+    <div class="moments">
+      <div class="moment reveal">
+        <q>&ldquo;Is this really my bank?&rdquo;</q>
+        <p>The logo is right, the wording is close, the link looks almost
+          correct. Paste it in and find out which of those three is lying.</p>
+      </div>
+      <div class="moment reveal">
+        <q>&ldquo;My mum forwarded me this.&rdquo;</q>
+        <p>You're the family's tech support. Run it, export the report, and
+          send back something more convincing than &ldquo;looks fake to me.&rdquo;</p>
+      </div>
+      <div class="moment reveal">
+        <q>&ldquo;An invoice arrived from a supplier.&rdquo;</q>
+        <p>Same sender name, new bank details. Header checks and domain age
+          answer that faster than a phone call does.</p>
+      </div>
     </div>
   </div>
 </section>
 
-<!-- Final CTA -->
-<div class="bottom-cta">
-  <h2>The next suspicious email doesn't have to be a guess.</h2>
-  <p>Free account, no card.</p>
-  <a href="/login?mode=signup" class="btn primary" style="font-size: 15px; padding: 12px 28px;">Get started →</a>
-</div>
-
-<footer class="footer">
-  <div class="wrap footer-row">
-    <span>CatPhish. Phishing and smishing investigation for everyone.
-      Built by <a href="https://www.linkedin.com/in/salmanahmed18" target="_blank" rel="noopener">Salman Ahmed</a>.</span>
-    <span>
-      <a href="/#how">How it works</a> ·
-      <a href="/#trust">Privacy</a> ·
-      <a href="/#faq">FAQ</a> ·
-      <a href="/login">Sign in</a>
-    </span>
+<!-- =============================================================== trust -->
+<section class="section" id="trust">
+  <div class="shell">
+    <div class="center-head reveal" style="margin-bottom:0">
+      <h2>Your email isn't our data</h2>
+      <p class="trust-sub">CatPhish can't read your inbox, and it never keeps the message you paste.</p>
+    </div>
+    <!-- Every figure here is a property of the code, not a usage number. -->
+    <div class="stats reveal">
+      <div class="stat"><b>0</b><span>message bodies stored</span></div>
+      <div class="stat"><b>Server-side</b><span>links open on our machine, never on yours</span></div>
+      <div class="stat"><b>Google</b><span>sign-in, so we never see a password</span></div>
+      <div class="stat"><b>Offline</b><span>mode with no network calls at all</span></div>
+    </div>
+    <div class="accordions reveal">
+      <div>
+        <details class="acc"><summary>Message bodies</summary>
+          <div class="acc-body">Analysed, then discarded. The body of what you paste is never written to our database.</div></details>
+        <details class="acc"><summary>Case history</summary>
+          <div class="acc-body">We keep the verdict, sender, subject and risk score so you can find a case again. Nothing else.</div></details>
+      </div>
+      <div>
+        <details class="acc"><summary>Links</summary>
+          <div class="acc-body">Opened only on our server, in a throwaway browser, never in yours. URLs stay defanged everywhere they're shown. Offline mode skips this entirely.</div></details>
+        <details class="acc"><summary>Passwords</summary>
+          <div class="acc-body">We don't handle them. Sign-in is through Google only.</div></details>
+      </div>
+    </div>
   </div>
-  <div class="wrap footer-copyright">&copy; <span id="footerYear"></span> CatPhish. All rights reserved.</div>
+</section>
+
+<!-- ======================================================= thesis + plans -->
+<section class="section thesis">
+  <div class="shell">
+    <div class="center-head reveal">
+      <h2>Catch the phish <em>first</em>.</h2>
+      <p>The same investigation a security team would run: who sent it, where
+        every link lands, what the page asks for, and an AI that reads it all
+        and gives you one score. In seconds, for free.</p>
+    </div>
+    <div class="plans">
+      <div class="plan reveal">
+        <span class="plan-kicker">Online scan</span>
+        <h3>Everything we've got</h3>
+        <p class="plan-lead">Every check, the link sandbox and the AI's written verdict.</p>
+        <div class="price">3 <small>free scans every 24 hours</small></div>
+        <ul>
+          <li>Redirects followed hop by hop</li>
+          <li>Links opened in a sandbox, with screenshots</li>
+          <li>Domain age, sender checks, threat lookups</li>
+        </ul>
+        <a href="/scan" class="btn primary lg">Start scanning</a>
+      </div>
+      <div class="plan reveal">
+        <span class="plan-kicker">Offline scan</span>
+        <h3>Nothing leaves the page</h3>
+        <p class="plan-lead">The built-in checks only. No lookups, no sandbox, no AI.</p>
+        <div class="price">&infin; <small>unlimited</small></div>
+        <ul>
+          <li>Lookalike domains and odd characters</li>
+          <li>Sender authentication from the headers</li>
+          <li>Pressure wording and known scam patterns</li>
+        </ul>
+        <a href="/scan" class="btn lg">Scan offline</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= faq -->
+<section class="section" id="faq">
+  <div class="shell faq">
+    <div class="center-head reveal"><h2>Questions</h2></div>
+    <div class="reveal">
+      <details class="acc" id="faq-source"><summary>How do I get the raw email?</summary>
+        <div class="acc-body"><b>Gmail:</b> open the email, then &#8942; (menu), then &ldquo;Show original&rdquo;, and copy everything.<br>
+          <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
+          Paste it into the scanner. That's it.</div></details>
+      <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
+        <div class="acc-body">Yes. First we follow each redirect and record every hop, then we open the final page in a throwaway headless browser on our server, never in your browser. You get a screenshot, where the link really ended up, and whether it asks for a password. Tick &ldquo;offline&rdquo; if you'd rather we didn't: opening a link tells the sender their message was read.</div></details>
+      <details class="acc"><summary>Do you check against threat intel?</summary>
+        <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. All lookups are optional; run fully offline if you prefer.</div></details>
+      <details class="acc"><summary>What if I just want the built-in checks?</summary>
+        <div class="acc-body">Tick the &ldquo;offline&rdquo; box. We still catch lookalike domains, odd characters, suspicious endings like .top, and failed sender checks. No internet calls needed.</div></details>
+      <details class="acc"><summary>What doesn't it do?</summary>
+        <div class="acc-body">We don't open attachments or run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And a clean verdict isn't a guarantee: it means nothing we check for showed up.</div></details>
+      <details class="acc"><summary>How is this different from my spam filter?</summary>
+        <div class="acc-body">Your email provider catches obvious spam. CatPhish is for what already got through and looks real. Your provider says &ldquo;blocked.&rdquo; We say why.</div></details>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================= closing -->
+<section class="section closing" id="start">
+  <div class="shell reveal">
+    <h2>Try it on your next<br>suspicious message</h2>
+    <p>Paste it in and get an answer before you click anything.</p>
+    <a href="/scan" class="btn light lg"><img class="btn-icon" src="/static/favicon.svg" alt="">Scan a message</a>
+    <p class="fine">Free account, no card. Offline scans are unlimited.</p>
+  </div>
+</section>
+</main>
+
+<footer class="site-foot">
+  <div class="shell">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="/" aria-label="CatPhish home">
+          <img class="brand-mark" src="/static/favicon.svg" alt="" width="34" height="34">
+          <span class="brand-name">Cat<span class="tld">Phish</span></span>
+        </a>
+        <p>Phishing and smishing investigation for everyone.</p>
+      </div>
+      <div class="foot-col">
+        <h4>Product</h4>
+        <a href="/scan">Scanner</a>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/history">Case history</a>
+      </div>
+      <div class="foot-col">
+        <h4>Checks</h4>
+        <a href="#checks">Sender checks</a>
+        <a href="#faq-links">Links and redirects</a>
+        <a href="#checks">Domain age</a>
+      </div>
+      <div class="foot-col">
+        <h4>About</h4>
+        <a href="#trust">Privacy</a>
+        <a href="#faq">Questions</a>
+        <a href="https://www.linkedin.com/in/salmanahmed18" target="_blank" rel="noopener">Built by Salman Ahmed</a>
+      </div>
+    </div>
+    <div class="foot-base">
+      <span>&copy; <span id="footerYear"></span> CatPhish.</span>
+      <a href="/login" style="color:var(--faint)">Sign in</a>
+    </div>
+  </div>
 </footer>
+
+<a href="/scan" class="btn light lg float-cta" id="floatCta" tabindex="-1" aria-hidden="true">
+  <img class="btn-icon" src="/static/favicon.svg" alt="">Scan a message
+</a>
 
 <script src="/static/shared.js"></script>
 <script>
 // No redirect for signed-in visitors: the logo in the navbar points here, so
 // bouncing them to /dashboard makes the landing page unreachable once you
 // have a session.
-CatPhish.topbar("/");
+CatPhish.topbar("/", { overlay: true });
 document.getElementById("footerYear").textContent = new Date().getFullYear();
+
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* Headline retyping: delete the last word, type the next. The
+   h1 carries a fixed aria-label, so screen readers hear one sentence
+   rather than a stream of keystrokes. */
+(function rotateHeadline() {
+  const el = document.getElementById("rot");
+  const words = ["email", "text", "invoice", "delivery text"];
+  if (reduceMotion) return;
+  let index = 0;
+  function erase(done) {
+    const t = setInterval(() => {
+      el.textContent = el.textContent.slice(0, -1);
+      if (el.textContent.length === 0) { clearInterval(t); done(); }
+    }, 55);
+  }
+  function type(word, done) {
+    let n = 0;
+    const t = setInterval(() => {
+      n = n + 1;
+      el.textContent = word.slice(0, n);
+      if (n === word.length) { clearInterval(t); done(); }
+    }, 85);
+  }
+  function cycle() {
+    setTimeout(() => {
+      erase(() => {
+        index = (index + 1) % words.length;
+        type(words[index], cycle);
+      });
+    }, 2600);
+  }
+  cycle();
+})();
+
+/* Scroll reveals. Only switched on when IntersectionObserver exists, so
+   older browsers simply see everything. */
+if ("IntersectionObserver" in window && !reduceMotion) {
+  document.documentElement.classList.add("js-reveal");
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+    }
+  }, { rootMargin: "0px 0px -8% 0px" });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+}
+
+/* Phone stories. Each .phone[data-play] loops through numbered steps while
+   it is on screen and stops when it leaves, so three phones never animate
+   out of sight. data-play lists the pause before each step.
+     data-step="n"   shown from step n
+     data-until="m"  hidden again from step m
+     data-lit="n"    gets .lit from step n (until data-lit-until)
+     data-count="N"  counts up from 0 to N when its card appears
+   With reduced motion nothing runs and the finished screen stays put. */
+(function phoneStories() {
+  if (reduceMotion || !("IntersectionObserver" in window)) return;
+  const HOLD_MS = 2800;   // how long the finished screen stays before replaying
+
+  function setup(phone) {
+    const delays = phone.dataset.play.split(",").map(Number);
+    const parts = phone.querySelectorAll("[data-step], [data-until], [data-lit]");
+    const counters = phone.querySelectorAll("[data-count]");
+    let at = 0;
+    let timer = null;
+    let running = false;
+
+    function countUp(el) {
+      const target = Number(el.dataset.count);
+      const start = performance.now();
+      function frame(now) {
+        const t = Math.min((now - start) / 1000, 1);
+        // Ease out, so the number slows as it settles on the score.
+        el.textContent = Math.round(target * (1 - Math.pow(1 - t, 3)));
+        if (t < 1 && running) requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    }
+
+    function paint() {
+      parts.forEach(el => {
+        if (el.dataset.step !== undefined || el.dataset.until !== undefined) {
+          const from = Number(el.dataset.step || 0);
+          const until = el.dataset.until === undefined ? Infinity : Number(el.dataset.until);
+          el.classList.toggle("on", at >= from && at < until);
+        }
+        if (el.dataset.lit !== undefined) {
+          const litUntil = el.dataset.litUntil === undefined ? Infinity : Number(el.dataset.litUntil);
+          el.classList.toggle("lit", at >= Number(el.dataset.lit) && at < litUntil);
+        }
+      });
+      counters.forEach(el => {
+        const card = el.closest("[data-step]");
+        const from = card ? Number(card.dataset.step) : 0;
+        if (at === 0) el.textContent = "0";
+        if (at === from) countUp(el);
+      });
+    }
+
+    function next() {
+      if (!running) return;
+      if (at < delays.length) {
+        timer = setTimeout(() => { at = at + 1; paint(); next(); }, delays[at]);
+      } else {
+        timer = setTimeout(() => { at = 0; paint(); next(); }, HOLD_MS);
+      }
+    }
+
+    phone.classList.add("anim");
+    paint();
+    new IntersectionObserver(entries => {
+      const visible = entries[0].isIntersecting;
+      if (visible && !running) {
+        // Start each viewing from the top so the story makes sense.
+        running = true; at = 0; paint(); next();
+      } else if (!visible && running) {
+        running = false; clearTimeout(timer);
+      }
+    }, { threshold: 0.35 }).observe(phone);
+  }
+
+  document.querySelectorAll(".phone[data-play]").forEach(setup);
+})();
+
+/* Floating pill: visible once the hero buttons are off screen, hidden
+   again while the closing call to action is on screen. */
+(function floatingPill() {
+  const pill = document.getElementById("floatCta");
+  if (!("IntersectionObserver" in window)) return;
+  let heroVisible = true;
+  let closingVisible = false;
+  function update() {
+    const show = !heroVisible && !closingVisible;
+    pill.classList.toggle("show", show);
+    // Only focusable while visible, so keyboard users never tab to a
+    // button parked off the bottom of the screen.
+    pill.tabIndex = show ? 0 : -1;
+    pill.setAttribute("aria-hidden", show ? "false" : "true");
+  }
+  new IntersectionObserver(es => { heroVisible = es[0].isIntersecting; update(); })
+    .observe(document.getElementById("heroCtas"));
+  new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
+    .observe(document.getElementById("start"));
+})();
 </script>
 </body>
 </html>

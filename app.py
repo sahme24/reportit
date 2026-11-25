@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from threadline import ai, db, sandbox
+from threadline import ai, db, redirects, sandbox
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding
 from threadline.report import markdown_report
@@ -77,11 +77,14 @@ async def canonicalize_host(request: Request, call_next):
 
 
 # Everything the site needs and nothing more: same-origin by default,
-# inline scripts/styles (the pages use them), Google Fonts, data: images
+# inline scripts/styles (the pages use them), Google Fonts + one jsDelivr
+# font file, data: images
 # (favicons/SVG). No frames, no plugins, no cross-origin fetches.
 _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src https://fonts.gstatic.com; img-src 'self' data:; "
+        # jsDelivr serves Geist Serif (theme.css); fonts only, nothing else.
+        "font-src https://fonts.gstatic.com https://cdn.jsdelivr.net; "
+        "img-src 'self' data:; "
         # ws:/wss: spelled out: 'self' is supposed to cover same-origin
         # WebSockets under CSP3, but enough shipping browsers disagree that
         # the streaming scanner silently fails to connect without this.
@@ -282,7 +285,10 @@ def _ai_opinion(case_dict: dict) -> dict | None:
     Fails soft: the heuristic verdict stands alone when this returns None."""
     try:
         return ai.analyze_case(case_dict)
-    except Exception:
+    except Exception as e:
+        # Logged so a misconfigured model or key shows up in the server
+        # log instead of every scan silently using the heuristic score.
+        logger.warning("AI analysis failed: %s: %s", type(e).__name__, e)
         return None
 
 
@@ -366,7 +372,7 @@ async def api_scan(req: ScanRequest, user: dict = Depends(require_user)) -> dict
     sandbox_results = await _detonate_case(case, req.offline)
 
     result = await asyncio.to_thread(
-        _finalize_case, case, user, ai_enabled, used)
+        _finalize_case, case, user, ai_enabled, used, sandbox_results)
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
                              for r in sandbox_results]
@@ -379,7 +385,8 @@ async def api_scan(req: ScanRequest, user: dict = Depends(require_user)) -> dict
     return result
 
 
-def _finalize_case(case, user: dict, ai_enabled: bool, used: int) -> dict:
+def _finalize_case(case, user: dict, ai_enabled: bool, used: int,
+                   sandbox_results=None) -> dict:
     """AI pass, report, quota accounting, persistence -> the response dict.
 
     Shared by the POST endpoint and the WebSocket one so the two can't drift
@@ -388,13 +395,20 @@ def _finalize_case(case, user: dict, ai_enabled: bool, used: int) -> dict:
     opinion = None
     if ai_enabled:
         db.record_ai_use(user["id"])
-        opinion = _ai_opinion(case.to_dict())
+        evidence = case.to_dict()
+        # What the sandbox saw (landing page, title, screenshot) is the
+        # strongest evidence there is, so the AI gets it too, not only the
+        # one-line finding it was boiled down to.
+        evidence["sandbox"] = sandbox_results or []
+        opinion = _ai_opinion(evidence)
         if opinion:
-            # The AI verdict becomes THE verdict, not a second one shown
-            # next to the heuristic score, so there's only ever one result
-            # on screen. Recompute the advice list so it matches too.
-            case.verdict = opinion["verdict"]
-            case.confidence = opinion["confidence"]
+            # The AI's score becomes THE score, and the verdict comes from
+            # it, so there's only ever one result on screen. Recompute the
+            # advice list so it matches too.
+            shown = ai.apply_opinion(case.score, opinion)
+            case.score = shown["score"]
+            case.verdict = shown["verdict"]
+            case.confidence = shown["confidence"]
             case.recommendations = advice_for(case.kind, case.verdict, case.findings)
 
     result = case.to_dict()
@@ -462,6 +476,14 @@ async def _detonate_case(case, offline: bool, on_result=None):
                 finding = sandbox.sandbox_finding(res, url_info.defanged)
                 if finding:
                     case.findings.append(finding)
+                    # The sandbox score already includes "landed on a
+                    # different domain". The redirect tracer reported the
+                    # same fact earlier; keep its finding for the hop
+                    # detail, but stop it scoring a second time.
+                    if res.get("cross_domain") and url_info.domain:
+                        for earlier in case.findings:
+                            if redirects.same_evidence_as_sandbox(earlier, url_info.domain):
+                                earlier.weight = 0
                 if on_result:
                     return await on_result(url_info, res)
                 return True
@@ -656,7 +678,7 @@ async def ws_scan(websocket: WebSocket,
 
     try:
         result = await asyncio.to_thread(
-            _finalize_case, case, user, ai_enabled, used)
+            _finalize_case, case, user, ai_enabled, used, sandbox_results)
     except Exception as e:
         logger.exception("finalize failed")
         await send("error", message=f"Scan failed: {type(e).__name__}")
@@ -739,8 +761,22 @@ def api_explain(req: ExplainRequest, user: dict = Depends(require_user)) -> dict
         raise HTTPException(
             status_code=400,
             detail="Nothing to retry: run a scan first.")
+    heuristic = req.case.get("score")
+    if type(heuristic) is not int or heuristic < 0 or heuristic > 100:
+        raise HTTPException(status_code=400,
+                            detail="The case is missing its 0-100 score.")
     try:
-        return ai.analyze_case(req.case)
+        opinion = ai.analyze_case(req.case)
+        # Same rule as a fresh scan: the AI's score (within the floor)
+        # becomes the shown score, and the verdict is derived from it.
+        shown = ai.apply_opinion(heuristic, opinion)
+        return {"score": shown["score"], "verdict": shown["verdict"],
+                "confidence": shown["confidence"],
+                "summary": opinion["summary"], "actions": opinion["actions"]}
+    except ValueError:
+        raise HTTPException(status_code=502,
+                            detail="The AI analyst gave an unusable answer. "
+                                   "Try again.")
     except anthropic.RateLimitError:
         raise HTTPException(status_code=429,
                             detail="The AI analyst is busy. Try again in a "

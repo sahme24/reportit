@@ -411,3 +411,49 @@ def test_the_ai_call_has_a_bounded_timeout():
     # response could keep a scan on screen for half an hour. The limit has to
     # stay short enough that the heuristic verdict is returned instead.
     assert 0 < ai.API_TIMEOUT_S <= 60
+
+
+def test_sandbox_browser_never_contacts_a_private_address():
+    # The sandbox opens links chosen by scammers. A link to localhost (or to
+    # the cloud metadata address, or a home router) must be refused by the
+    # browser BEFORE it connects, or the page's contents would be
+    # screenshotted back to whoever scanned it. A real server on localhost
+    # proves it: it must receive zero requests.
+    import http.server
+    import threading
+
+    import pytest
+
+    from threadline import sandbox
+
+    if not sandbox.is_available():
+        # Plain skip, not a silent pass: CI machines without Chromium
+        # report this test as skipped rather than as checked.
+        pytest.skip("Chromium is not installed here")
+
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"<html><body>internal admin page</body></html>")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = "http://127.0.0.1:%d/admin" % server.server_address[1]
+        result = asyncio.run(sandbox.detonate(url, timeout_ms=10000))
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert hits == []
+    assert result["screenshot"] is None
+    assert result["error"].startswith("blocked")
+    assert result["blocked_hosts"] == ["127.0.0.1"]

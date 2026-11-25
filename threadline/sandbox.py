@@ -21,6 +21,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from .auth import URGENCY_PHRASES
 from .models import BAD, WARN, Finding
+from .redirects import PRIVATE, host_problem
 from .urlscan import SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse
 
 logger = logging.getLogger(__name__)
@@ -144,6 +145,7 @@ def _blank_result() -> dict:
         "observations": [],
         "threat_level": "none",
         "threat_signals": [],
+        "blocked_hosts": [],
         "error": "",
     }
 
@@ -420,14 +422,44 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
     redirects: list[dict] = []
     console_errors: list[str] = []
 
+    # Every request the page makes (the link itself, each redirect, every
+    # image and script) is checked before it leaves the browser, and any
+    # host that resolves to a private or internal address is refused. The
+    # link is attacker-chosen: without this, a scam link to 169.254.169.254
+    # (the cloud metadata service) or to a router's admin page would be
+    # opened by our browser and its contents screenshotted back to the
+    # person scanning. Same rule as redirects.host_problem uses for the
+    # plain-HTTP tracer. One DNS lookup per distinct host, cached.
+    host_verdicts: dict = {}
+    blocked_hosts: list[str] = []
+
+    async def refuse_private_hosts(route):
+        host = (_safe_urlparse(route.request.url).hostname or "").lower()
+        if host == "":
+            # data:, blob: and about: URLs never touch the network.
+            await route.continue_()
+            return
+        if host not in host_verdicts:
+            host_verdicts[host] = await asyncio.to_thread(host_problem, host)
+        if host_verdicts[host] == PRIVATE:
+            if host not in blocked_hosts:
+                blocked_hosts.append(host)
+            await route.abort("blockedbyclient")
+            return
+        await route.continue_()
+
     try:
         async with AsyncExitStack() as stack:
             if browser is None:
                 browser = await stack.enter_async_context(browser_session())
+            # Service workers are blocked because their requests bypass
+            # context.route, which would let a page slip past the guard.
             context = await browser.new_context(
                 user_agent=_UA, ignore_https_errors=True,
-                viewport={"width": 1280, "height": 800})
+                viewport={"width": 1280, "height": 800},
+                service_workers="block")
             try:
+                await context.route("**/*", refuse_private_hosts)
                 page = await context.new_page()
 
                 page.on("request", lambda r: requests_seen.append(r.url))
@@ -468,6 +500,11 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
                 except PlaywrightError as e:
                     # Unreachable host, DNS failure, cert refusal, etc.
                     result["error"] = str(e).splitlines()[0][:160]
+                    if "ERR_BLOCKED_BY_CLIENT" in str(e) and len(blocked_hosts) > 0:
+                        # Our own guard stopped the navigation: say so
+                        # plainly instead of passing on Chromium's error code.
+                        result["error"] = "blocked: the link leads to a private network address"
+
             finally:
                 # Close the CONTEXT only. The browser may be shared with the
                 # other links in this batch; closing it here would kill them.
@@ -492,6 +529,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
         and result["landed_on"] != origin_domain)
     result["insecure"] = (result["final_url"] or url).lower().startswith("http://")
     result["redirects"] = redirects[:10]
+    result["blocked_hosts"] = blocked_hosts[:10]
     result["console_errors"] = [e[:200] for e in console_errors[:5]]
     result["third_party_hosts"] = sorted({
         h for h in ((_safe_urlparse(r).hostname or "").lower()

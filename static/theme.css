@@ -1,9 +1,29 @@
-/* CatPhish design system — warm, editorial, case-file look.
-   Light = paper + amber (default). Dark = charcoal variant of the same brand.
-   Deliberately NOT the blue/navy "generic security SaaS" palette.
+/* CatPhish design system.
+   Layout and type: serif display face, system sans
+   body, pill buttons, centred wordmark, one rich dark background. The
+   colours stay CatPhish's own amber-on-warm-dark.
+   Dark is the DEFAULT now: the whole mood comes from one deep, saturated
+   background, and the logo badge is drawn on the same warm near-black.
+   Light = paper + amber, kept for anyone who toggles it.
+   Deliberately NOT the blue/navy "generic security SaaS" palette, which is
+   also why this is warm brown-black rather than navy.
    Chart colors are CVD-validated per theme; don't swap them casually. */
 
-:root, :root[data-theme="light"]{
+/* Geist Serif is Vercel's typeface, released under the
+   SIL Open Font License, so it can be used here as-is rather than
+   approximated. One weight only (Regular): see font-synthesis below.
+   Served from jsDelivr's copy of the official `geist` npm package, pinned
+   to an exact version so a future release can't change the site's type
+   underneath it. The CSP in app.py allows this one font host. */
+@font-face{
+  font-family:'Geist Serif';
+  src:url('https://cdn.jsdelivr.net/npm/geist@1.9.1/dist/fonts/geist-serif/GeistSerif-Regular.woff2') format('woff2');
+  font-weight:400;
+  font-style:normal;
+  font-display:swap;
+}
+
+:root[data-theme="light"]{
   --bg:#F6F5F3;
   --bg-soft:#EFEDEA;
   --panel:#FFFFFF;
@@ -39,29 +59,37 @@
   --shadow-lg:0 18px 44px rgba(36,28,16,0.16);
   --ease:cubic-bezier(0.16,1,0.3,1);
 
-  /* Geist stands in for Replit's proprietary ABC Diatype: the same
-     neo-grotesque proportions, and it's Vercel's face, so it matches the
-     other reference too. Display text is set at 400-500, never bold --
-     the weight is what separates this look from a generic marketing page. */
-  --font-display:'Geist','Inter',system-ui,sans-serif;
-
-  /* Radii: 6px on controls, 10px on containers. Replit sits at 6px for
-     buttons; anything pill-shaped reads as a different, softer brand. */
-  --r-control:6px;
-  --r-panel:10px;
 }
-:root[data-theme="dark"]{
-  /* Neutral charcoal, matching the light palette's move off cream. A brown
-     dark mode beside a near-neutral light mode is two different themes
-     wearing the same accent. */
-  --bg:#161616;
-  --bg-soft:#1D1D1C;
-  --panel:#212121;
-  --line:#302F2E;
-  --line-strong:#413F3D;
-  --ink:#F2F1EF;
-  --dim:#B4B2AE;
-  --faint:#8F8D89;
+
+/* Fonts and radii are the same in both themes, so they live on plain
+   :root where neither theme block can shadow them. */
+:root{
+  /* Serif for anything display-sized, the system UI face for running
+     text. The system stack means body copy renders
+     in SF Pro on Apple devices and Segoe UI on Windows, with nothing to
+     download. */
+  --font-display:'Geist Serif','Times New Roman',Times,serif;
+  --font-body:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",
+              "Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+
+  /* Pills on every control. Containers keep a generous but
+     not pill radius so cards still read as cards. */
+  --r-control:999px;
+  --r-panel:18px;
+}
+
+:root, :root[data-theme="dark"]{
+  /* Warm brown-black rather than neutral charcoal: the logo badge is drawn
+     on this colour, and a saturated background rather than grey is most
+     of why it feels lit rather than flat. */
+  --bg:#14100C;
+  --bg-soft:#1B1611;
+  --panel:#221B15;
+  --line:#332A21;
+  --line-strong:#45392D;
+  --ink:#F4EEE6;
+  --dim:#BDB2A5;
+  --faint:#958A7D;
 
   --primary:#E38A2E;
   --primary-hover:#EE9C46;
@@ -90,15 +118,21 @@
 }
 
 *{box-sizing:border-box;}
-html{scroll-behavior:smooth;}
+html{
+  scroll-behavior:smooth;
+  /* Geist Serif ships one weight. Without this, any rule asking for 500+
+     on a serif heading gets a browser-faked bold, which smears the thin
+     strokes. Every serif line renders at its real weight instead; the
+     system sans body face has true bolds, so it is unaffected. */
+  font-synthesis-weight:none;
+}
 body{
   margin:0;
   background:var(--bg);
   background-image:var(--bg-glow, none);
   background-attachment:fixed;
   color:var(--ink);
-  font-family:'Inter',system-ui,sans-serif;
-  font-feature-settings:"ss01" 1, "cv11" 1;
+  font-family:var(--font-body);
   -webkit-font-smoothing:antialiased;
   -moz-osx-font-smoothing:grayscale;
   text-rendering:optimizeLegibility;
@@ -108,7 +142,7 @@ body{
   letter-spacing:-0.006em;
   transition:background-color 0.25s var(--ease), color 0.25s var(--ease);
 }
-:root[data-theme="dark"] body{
+:root:not([data-theme="light"]) body{
   /* Amber, not the blue this was before the rebrand -- a cool glow behind
      a warm charcoal page is what makes a dark theme look assembled from
      two different designs. */
@@ -130,12 +164,11 @@ a:hover{text-decoration:underline;}
 
 /* ------------------------------------------------------------------ type */
 h1,h2,h3{
-  font-family:var(--font-display);font-weight:450;line-height:1.1;margin:0;
+  font-family:var(--font-display);font-weight:400;line-height:1.1;margin:0;
   color:var(--ink);
-  /* -0.04em at display sizes. Replit runs -0.06em on a 64px headline;
-     that's too tight for anything smaller, so this is the compromise that
-     holds up across h1 through h3 without a per-size override. */
-  letter-spacing:-0.035em;
+  /* The 48px serif headline is set at about -0.03em; a serif needs no
+     more tightening than that to hold together at display size. */
+  letter-spacing:-0.03em;
   font-optical-sizing:auto;
   /* Distributes words evenly across lines instead of filling each one and
      dumping the remainder alone on the last. Without it the hero reads
@@ -181,41 +214,65 @@ p{text-wrap:pretty;}
 .announce .dismiss:hover{border-color:var(--dim);color:var(--dim);}
 
 /* ---------------------------------------------------------------- navbar */
+/* Section links on the left, the wordmark dead
+   centre, the account action on the right. A three-column grid with equal
+   outer tracks is what keeps the logo truly centred whatever the links on
+   either side add up to; flex with space-between lets it drift. */
 .navbar{
-  background:var(--panel);
+  background:var(--bg);
   border-bottom:1px solid var(--line);
-  box-shadow:0 2px 12px rgba(36,28,16,0.06);
 }
 .nav-inner{
-  max-width:1160px;margin:0 auto;padding:14px 28px;
-  display:flex;align-items:center;justify-content:space-between;gap:18px;
+  max-width:1240px;margin:0 auto;padding:14px 28px;
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px;
 }
-.brand{display:flex;align-items:center;gap:9px;color:var(--ink);flex-shrink:0;}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);justify-self:center;}
 .brand:hover{text-decoration:none;}
-.brand-name{font-family:var(--font-display);font-weight:550;font-size:19px;letter-spacing:-0.03em;}
+.brand-mark{width:34px;height:34px;display:block;border-radius:50%;flex-shrink:0;}
+.brand-name{font-family:var(--font-display);font-weight:400;font-size:28px;letter-spacing:-0.03em;line-height:1;}
 .brand-name .tld{color:var(--primary);}
-.nav-links{display:flex;align-items:center;gap:4px;flex-wrap:wrap;}
+.nav-links{display:flex;align-items:center;gap:2px;flex-wrap:wrap;justify-self:start;}
 .nav-links a{
-  font-size:13.5px;font-weight:450;color:var(--dim);
+  font-family:var(--font-display);font-size:15px;font-weight:400;color:var(--dim);
   padding:7px 11px;border-radius:var(--r-control);position:relative;
   transition:color 0.15s var(--ease), background-color 0.15s var(--ease);
 }
-.nav-links a:hover{color:var(--primary);text-decoration:none;}
-.nav-links a.active{color:var(--primary);}
+.nav-links a:hover{color:var(--ink);text-decoration:none;}
+.nav-links a.active{color:var(--ink);}
 .nav-links a.active::after{
-  content:'';position:absolute;left:13px;right:13px;bottom:2px;height:2px;
+  content:'';position:absolute;left:13px;right:13px;bottom:2px;height:1.5px;
   background:var(--primary);border-radius:2px;
   animation:navUnderline 0.25s var(--ease) backwards;
 }
 @keyframes navUnderline{from{transform:scaleX(0);opacity:0;}to{transform:scaleX(1);opacity:1;}}
-.nav-right{display:flex;align-items:center;gap:10px;flex-shrink:0;}
-.welcome{font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap;}
-.welcome b{color:var(--primary);}
+.nav-right{display:flex;align-items:center;gap:10px;justify-self:end;}
+.nav-right .text-link{font-family:var(--font-display);font-size:15px;color:var(--dim);}
+.nav-right .text-link:hover{color:var(--ink);text-decoration:none;}
+.welcome{font-size:14px;font-weight:500;color:var(--dim);white-space:nowrap;}
+.welcome b{color:var(--ink);font-weight:600;}
+
+/* Over the landing page's illustration the bar has no background at all,
+   so the night scene runs right up to the top edge. Text is
+   forced light because the art is dark in BOTH themes. */
+.navbar.overlay{
+  position:absolute;left:0;right:0;z-index:20;
+  background:transparent;border-bottom:0;
+}
+.navbar.overlay .nav-links a,
+.navbar.overlay .nav-right .text-link{color:rgba(255,255,255,0.86);}
+.navbar.overlay .nav-links a:hover,
+.navbar.overlay .nav-right .text-link:hover{color:#FFFFFF;}
+.navbar.overlay .brand,
+.navbar.overlay .welcome,
+.navbar.overlay .welcome b{color:#FFFFFF;}
+.navbar.overlay .theme-toggle{border-color:rgba(255,255,255,0.35);color:rgba(255,255,255,0.86);}
 
 /* --------------------------------------------------------------- buttons */
 .btn{
-  font-family:'Inter',sans-serif;font-size:13.5px;font-weight:500;
-  padding:9px 16px;border-radius:var(--r-control);cursor:pointer;
+  /* Buttons are set in the serif too, at body size. It's the detail
+     that stops the pills reading as stock UI-kit buttons. */
+  font-family:var(--font-display);font-size:15px;font-weight:400;
+  padding:9px 20px;border-radius:var(--r-control);cursor:pointer;
   border:1px solid var(--line-strong);background:var(--panel);color:var(--ink);
   transition:border-color 0.18s var(--ease), color 0.18s var(--ease),
              background-color 0.18s var(--ease), transform 0.15s var(--ease),
@@ -234,6 +291,10 @@ p{text-wrap:pretty;}
 .btn.outline{background:transparent;border-color:var(--primary);color:var(--primary);}
 .btn.outline:hover{background:var(--primary-wash);}
 .btn.pill{border-radius:999px;padding:9px 22px;}
+/* White pill on a dark illustration: the hero button. */
+.btn.light{background:#FFFFFF;color:#17110B;border-color:#FFFFFF;}
+.btn.light:hover{background:#F4EEE6;border-color:#F4EEE6;color:#17110B;}
+.btn.lg{font-size:16px;padding:13px 26px;}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--dim);}
 .btn.ghost:hover{color:var(--primary);border-color:transparent;transform:none;}
 .btn:disabled{opacity:0.5;cursor:wait;transform:none !important;}
@@ -249,7 +310,7 @@ p{text-wrap:pretty;}
 
 /* ---------------------------------------------------------------- panels */
 .panel{
-  background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-panel);
   position:relative;
   transition:border-color 0.2s var(--ease), box-shadow 0.2s var(--ease),
              transform 0.2s var(--ease);
@@ -260,7 +321,7 @@ p{text-wrap:pretty;}
   padding:14px 18px;border-bottom:1px solid var(--line);
 }
 .panel-title{
-  font-family:var(--font-display);font-size:13.5px;font-weight:600;
+  font-family:var(--font-display);font-size:17px;font-weight:400;
   color:var(--ink);
 }
 .panel-body{padding:18px;}
@@ -281,6 +342,22 @@ p{text-wrap:pretty;}
 .stamp.bad{background:var(--red-wash);color:var(--red);}
 .stamp.warn{background:var(--amber-wash);color:var(--amber);}
 .stamp.ok{background:var(--teal-wash);color:var(--teal);}
+
+/* Score stamp: the 0-100 risk number is the headline, the verdict word
+   and confidence sit beside it, and a meter shows where it falls. */
+.stamp.score-stamp{
+  display:inline-grid;grid-template-columns:auto auto;align-items:center;
+  column-gap:14px;row-gap:8px;padding:12px 18px 12px 20px;border-radius:var(--r-panel);
+  white-space:normal;
+}
+.score-num{font-family:var(--font-display);font-weight:400;font-size:44px;line-height:1;letter-spacing:-0.02em;}
+.score-num small{font-family:var(--font-body);font-size:13px;font-weight:600;opacity:.75;margin-left:2px;letter-spacing:0;}
+.score-txt{display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:700;letter-spacing:0.04em;}
+.score-txt small{font-size:11.5px;font-weight:600;opacity:.8;letter-spacing:0.02em;}
+.score-meter{grid-column:1 / -1;height:6px;border-radius:99px;background:color-mix(in srgb, currentColor 18%, transparent);overflow:hidden;}
+.score-meter i{display:block;height:100%;border-radius:inherit;background:currentColor;transform-origin:left;animation:meterIn .9s var(--ease);}
+@keyframes meterIn{from{transform:scaleX(0);}to{transform:scaleX(1);}}
+@media (prefers-reduced-motion: reduce){.score-meter i{animation:none;}}
 
 .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
 .dot.bad{background:var(--red);}
@@ -306,7 +383,7 @@ input[type=text],input[type=email],input[type=password],textarea{
   width:100%;
   background:var(--bg);color:var(--ink);
   border:1px solid var(--line-strong);border-radius:8px;
-  font-family:'Inter',sans-serif;font-size:14px;
+  font-family:var(--font-body);font-size:14px;
   padding:11px 14px;outline:none;
   transition:border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
 }
@@ -355,9 +432,20 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
      headers that already fit are untouched. */
   .panel-head{flex-wrap:wrap;}
 
-  .nav-links a{padding:6px 8px;font-size:13.5px;}
+  /* The centred-logo grid needs ~700px. Below that the wordmark moves to
+     the left, the account controls stay
+     right, and the section links take their own scrollable row instead
+     of wrapping into a ragged block. */
+  .nav-inner{grid-template-columns:auto 1fr;row-gap:6px;}
+  .brand{justify-self:start;grid-row:1;grid-column:1;}
+  .nav-right{grid-row:1;grid-column:2;}
+  .nav-links{grid-row:2;grid-column:1 / -1;flex-wrap:nowrap;overflow-x:auto;
+    margin:0 -8px;scrollbar-width:none;}
+  .nav-links::-webkit-scrollbar{display:none;}
+  .nav-links a{padding:6px 8px;font-size:14.5px;white-space:nowrap;}
+  .brand-name{font-size:24px;}
+  .brand-mark{width:30px;height:30px;}
   body{font-size:14px;}
-  .nav-inner{flex-wrap:wrap;}
 
   /* .nav-right is flex-shrink:0 and .welcome is nowrap, so the greeting,
      the sign-out button and the theme toggle were locked at one width

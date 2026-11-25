@@ -89,33 +89,52 @@ def test_repeat_offender_only_flags_prior_bad_verdicts():
     assert "Known sender" in titles(case4)
 
 
-def test_ai_verdict_replaces_heuristic_verdict(monkeypatch):
-    """There's one result, not two: when the AI's read differs from the
-    heuristic score's, the AI verdict becomes the case's verdict (and the
-    advice list is recomputed to match), not a second opinion shown next
-    to a conflicting top-level badge."""
+def test_ai_score_replaces_heuristic_score(monkeypatch):
+    """There's one result, not two: the AI's 0-100 score becomes the
+    case's score, the verdict is derived from it, and the advice list is
+    recomputed to match, not a second opinion shown next to a conflicting
+    top-level badge."""
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
-        "verdict": "LIKELY CLEAN", "confidence": "HIGH",
+        "risk_score": 30, "confidence": "HIGH",
         "summary": "stub", "actions": ["check it yourself"]})
 
-    # This sample is heuristically MALICIOUS; the mocked AI disagrees.
-    raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
+    # This sample is heuristically clean (score 0); the mocked AI sees more.
+    raw = (app_module.SAMPLES / "clean-notification.eml").read_text(encoding="utf-8")
     r = c.post("/api/scan", json={"raw": raw})
     assert r.status_code == 200
     case = r.json()
 
-    assert case["verdict"] == "LIKELY CLEAN"
+    assert case["score"] == 30
+    assert case["verdict"] == "SUSPICIOUS"
     assert case["confidence"] == "HIGH"
     # The AI-side payload carries explanation only, not a rival verdict.
     assert "verdict" not in case["ai_opinion"]
     assert case["ai_opinion"]["summary"] == "stub"
-    # Advice matches the FINAL verdict, not the original heuristic one.
+    # Advice matches the FINAL verdict, and the report says it too.
     assert case["recommendations"]
-    assert not any("don't click" in s.lower() for s in case["recommendations"])
-    # The report's own verdict line and the AI section both reflect it too.
-    assert "LIKELY CLEAN" in case["report_markdown"]
+    assert "SUSPICIOUS" in case["report_markdown"]
+
+
+def test_ai_cannot_talk_a_phish_down_to_clean(monkeypatch):
+    """The message text now reaches the model, and a phishing email can
+    contain text telling an AI it's safe. However the AI is persuaded, it
+    may only pull the score MAX_REDUCTION points below the heuristics, so
+    a message the checks scored 100 stays MALICIOUS."""
+    c = _signed_in_client()
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
+        "risk_score": 2, "confidence": "HIGH",
+        "summary": "stub", "actions": []})
+
+    raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
+    case = c.post("/api/scan", json={"raw": raw}).json()
+
+    assert case["score"] == 100 - app_module.ai.MAX_REDUCTION
+    assert case["verdict"] == "MALICIOUS"
+    # Overruled by the floor, so the shown number isn't one it stood behind.
+    assert case["confidence"] == "LOW"
 
 
 def test_scan_quota_enforced(monkeypatch):
@@ -125,7 +144,7 @@ def test_scan_quota_enforced(monkeypatch):
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
-        "verdict": "MALICIOUS", "confidence": "HIGH",
+        "risk_score": 90, "confidence": "HIGH",
         "summary": "stub", "actions": []})
 
     raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
@@ -156,10 +175,10 @@ def test_explain_retry_does_not_spend_quota(monkeypatch):
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
-        "verdict": "MALICIOUS", "confidence": "HIGH",
+        "risk_score": 90, "confidence": "HIGH",
         "summary": "stub", "actions": []})
 
-    payload = {"case": {"verdict": "MALICIOUS"}}
+    payload = {"case": {"verdict": "MALICIOUS", "score": 80}}
     # No scan yet -> nothing to retry.
     assert c.post("/api/explain", json=payload).status_code == 400
 
@@ -327,6 +346,11 @@ def test_ws_scan_offline_never_opens_links(monkeypatch):
 def test_ws_scan_detonation_findings_change_the_verdict(monkeypatch):
     """A sandbox hit has to actually move the case: its finding is added and
     the score/verdict recomputed, not left at the pre-sandbox value."""
+    # This checks the heuristic recompute, so the AI is switched off. With a
+    # real API key on the machine it would otherwise review this made-up
+    # case (a GitHub link "landing" on evil.example), rightly doubt it, and
+    # the result would vary run to run.
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: False)
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
     monkeypatch.setattr(app_module.sandbox, "browser_session", _fake_browser)
 

@@ -1,12 +1,16 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CatPhish</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#14100C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="/static/theme.css">
 <style>
   .casebar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px;flex-wrap:wrap;}
@@ -67,7 +71,7 @@
 
   .mode-tabs{display:inline-flex;border:1px solid var(--line-strong);border-radius:999px;overflow:hidden;}
   .mtab{
-    padding:9px 20px;font-family:'Inter',sans-serif;font-weight:600;font-size:13.5px;
+    padding:9px 20px;font-family:var(--font-body);font-weight:600;font-size:13.5px;
     border:none;background:transparent;color:var(--dim);cursor:pointer;
     display:inline-flex;align-items:center;gap:7px;
   }
@@ -956,11 +960,17 @@ $("analyze").onclick = async () => {
 /* The one verdict badge on the page, plus everything that follows from it
    (chain connector color, the "ready to report" banner). Returns the
    bad/warn/ok severity so callers don't recompute it separately. */
-function updateVerdictBadge(verdict, confidence){
+function updateVerdictBadge(verdict, confidence, score){
   const sev = verdict === "MALICIOUS" ? "bad" : verdict === "SUSPICIOUS" ? "warn" : "ok";
   const v = $("verdict");
-  v.className = `stamp ${sev}`;
-  v.textContent = `● ${verdict} · ${confidence} CONFIDENCE`;
+  const n = Math.max(0, Math.min(100, Number(score) || 0));
+  v.className = `stamp score-stamp ${sev}`;
+  // The risk score is the headline: one clear 0-100 number, with the
+  // verdict word (derived from that same number on the server) beside it.
+  v.innerHTML = `<span class="score-num">${n}<small>/100</small></span>`
+    + `<span class="score-txt">${esc(verdict)}<small>risk score · ${esc(confidence.toLowerCase())} confidence</small></span>`
+    + `<span class="score-meter" aria-hidden="true"><i style="width:${Math.max(n, 2)}%"></i></span>`;
+  v.setAttribute("aria-label", `Risk score ${n} out of 100: ${verdict}, ${confidence.toLowerCase()} confidence`);
   $("reportReadyBanner").style.display = (sev === "bad" || sev === "warn") ? "" : "none";
   return sev;
 }
@@ -996,7 +1006,7 @@ function render(c){
     showAiOpinion(c.ai_opinion, c.uses_left);
   }
 
-  const sev = updateVerdictBadge(c.verdict, c.confidence);
+  const sev = updateVerdictBadge(c.verdict, c.confidence, c.score);
   $("scoreLabel").textContent = `RISK ${c.score}/100`;
 
   const authLine = (label, result) => {
@@ -1109,7 +1119,9 @@ $("aiBtn").onclick = async () => {
     // same as the automatic path. Retrying doesn't spend a scan.
     currentCase.verdict = data.verdict;
     currentCase.confidence = data.confidence;
-    updateVerdictBadge(data.verdict, data.confidence);
+    currentCase.score = data.score;
+    updateVerdictBadge(data.verdict, data.confidence, data.score);
+    $("scoreLabel").textContent = `RISK ${data.score}/100`;
     showAiOpinion(data, currentCase.uses_left);
   } catch (e) {
     $("aiError").textContent = e.message;

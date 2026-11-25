@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "catphish": {
+        "type": "local",
+        "command": ["python", "catphish_mcp.py"],
+        "timeout": 60000
+      }
+    }
+  }
+}

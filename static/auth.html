@@ -1,12 +1,16 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CatPhish</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#14100C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="/static/theme.css">
 <style>
   .auth-wrap{max-width:440px;margin:64px auto 0;}
@@ -17,7 +21,7 @@
     display:flex;align-items:center;justify-content:center;gap:12px;
     width:100%;padding:13px 20px;
     background:var(--panel);border:1px solid var(--line-strong);border-radius:999px;
-    font-family:'Inter',sans-serif;font-size:15px;font-weight:600;color:var(--ink);
+    font-family:var(--font-body);font-size:15px;font-weight:600;color:var(--ink);
     cursor:pointer;text-decoration:none;
     transition:box-shadow 0.15s ease, border-color 0.15s ease;
   }

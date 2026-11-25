@@ -74,6 +74,40 @@ change the verdict.
 
 ---
 
+## Redirect tracing (no browser)
+
+`threadline/redirects.py` follows each link (the first 5) hop by hop
+with plain HTTP during the online reputation stage. It records 3xx
+redirects, `<meta http-equiv="refresh">` and `window.location` script
+redirects. It costs a few KB of memory per link, not Chromium's hundreds of
+MB, so it runs on every online scan whatever the sandbox does.
+
+| finding | weight |
+|---|---|
+| link redirects to a different site | 15 |
+| redirect lands on a suspicious site (lookalike, bad TLD; plain http alone doesn't count) | 15 |
+| redirect into a private network | 15 |
+| redirect hidden in page code (meta refresh / script) | 10 |
+| long chain (4+ redirects) | 5 |
+| shortened link revealed (shortener already scored elsewhere) | 0 |
+
+Budget: 4s per request, 8s per link, 8 redirects max. Turn it off with
+`REPORTIT_REDIRECTS=off`.
+
+## Private addresses are never contacted
+
+Links are attacker-chosen. Both the tracer and the sandbox resolve every
+host before contacting it and refuse anything that isn't a public internet
+address: loopback, private LAN ranges, link-local (`169.254.169.254`, the
+cloud metadata service), CGNAT and reserved ranges. In the sandbox this runs
+on **every request the page makes** (`context.route`), so a redirect or an
+image pointing inward is blocked too. Service workers are blocked because
+their requests would bypass the route. The remaining gap is DNS rebinding:
+the name is checked and then resolved again to connect. This is documented in
+`redirects.py`.
+
+---
+
 ## Setup
 
 ```bash

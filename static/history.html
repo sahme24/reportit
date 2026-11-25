@@ -1,12 +1,16 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CatPhish</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#14100C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="/static/theme.css">
 <style>
   .empty{text-align:center;padding:56px 20px;color:var(--faint);font-size:14px;}
@@ -17,7 +21,7 @@
 
 <div class="wrap page">
   <div style="margin-bottom:22px;">
-    <h2 style="font-size:24px;font-weight:700;">Case History</h2>
+    <h2 style="font-size:34px;font-weight:400;">Case History</h2>
   </div>
 
   <div class="panel lift">
@@ -61,8 +65,8 @@ CatPhish.topbar("/history").then(async user => {
       <td>${s.kind === "sms" ? CatPhish.icon.sms + "SMS" : CatPhish.icon.email + "Email"}</td>
       <td><span class="chip ${chip(s.verdict)}">${esc(s.verdict)}</span></td>
       <td class="mono">${s.score}/100</td>
-      <td class="mono">${esc(s.from_addr || "—")}</td>
-      <td>${esc(s.subject || "—")}</td>
+      <td class="mono">${esc(s.from_addr || "unknown")}</td>
+      <td>${esc(s.subject || "(no subject)")}</td>
       <td class="mono">${esc((s.created_at || "").slice(0, 16).replace("T", " "))}</td>
     </tr>`).join("");
 });

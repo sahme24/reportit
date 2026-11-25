@@ -72,9 +72,22 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
     return_domain = email.return_path.split("@")[-1] if "@" in email.return_path else ""
     if return_domain and from_domain and return_domain != from_domain \
             and return_domain != reply_domain:
-        findings.append(Finding(WARN, "Return-Path mismatch",
-                                f"Bounce path @{return_domain} does not match the "
-                                f"From domain @{from_domain}.", weight=10, category="auth"))
+        if email.dmarc == "pass":
+            # Every company that sends through a mailing service (Uber,
+            # Amazon, banks' newsletters) has a bounce address on that
+            # service's domain. DMARC passing already proves the From domain
+            # authorised this message, so the mismatch is normal here and
+            # must not add risk. It stays visible as context.
+            findings.append(Finding(INFO, "Return-Path on a mailing service",
+                                    f"Bounces go to @{return_domain}, not "
+                                    f"@{from_domain}. DMARC passed, so this is "
+                                    "the sender's mailing service, which is normal "
+                                    "for marketing and notification email.",
+                                    weight=0, category="auth"))
+        else:
+            findings.append(Finding(WARN, "Return-Path mismatch",
+                                    f"Bounce path @{return_domain} does not match the "
+                                    f"From domain @{from_domain}.", weight=10, category="auth"))
 
     # --- Display name / sender domain impersonation ------------------------
     if from_domain:
