@@ -5,12 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CatPhish: know if that email or text is real</title>
 <meta name="description" content="Paste a suspicious email or text. CatPhish checks the sender, follows every link to where it really lands, and tells you why it is or isn't a scam.">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261125">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
 <meta name="theme-color" content="#14100C">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="/static/theme.css">
+<!-- ?v= is a cache buster. Before Cache-Control was set, browsers kept
+     theme.css, shared.js and favicon.svg for days on a guessed lifetime, so
+     after the redesign they showed the new page with the old header and
+     styles. A new query string is a new URL, which no browser has cached.
+     Change it on every page whenever one of those three files changes. -->
+<link rel="stylesheet" href="/static/theme.css?v=20261125">
 <style>
   /* Layout: a full-bleed illustrated hero with the
      nav laid over it, then alternating text-and-phone sections, a row of
@@ -479,7 +484,7 @@
     <div class="hero-ctas" id="heroCtas">
       <a href="/scan" class="btn light lg">Scan a message</a>
       <a href="#how" class="btn light lg">
-        <img class="btn-icon" src="/static/favicon.svg" alt="">See how it works
+        <img class="btn-icon" src="/static/favicon.svg?v=20261125" alt="">See how it works
       </a>
     </div>
     <p class="hero-note">Free. Paste an email or a text and get a verdict with every reason shown.</p>
@@ -571,7 +576,7 @@
         <div class="screen cp">
           <div class="island"></div>
           <div class="status"><span>9:42</span><span class="bars">&#9679;&#9679;&#9679;&#9679;</span></div>
-          <div class="cp-bar"><img src="/static/favicon.svg" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
+          <div class="cp-bar"><img src="/static/favicon.svg?v=20261125" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
           <div class="cp-body">
             <div class="cp-label">Where the link went <span class="cp-live" data-until="4">following&hellip;</span></div>
             <div class="cp-card">
@@ -614,7 +619,7 @@
         <div class="screen cp">
           <div class="island"></div>
           <div class="status"><span>9:42</span><span class="bars">&#9679;&#9679;&#9679;&#9679;</span></div>
-          <div class="cp-bar"><img src="/static/favicon.svg" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
+          <div class="cp-bar"><img src="/static/favicon.svg?v=20261125" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
           <div class="cp-body">
             <div class="cp-card cp-verdict" data-step="1">
               <div class="cp-score"><span data-count="94">94</span><small>/100</small></div>
@@ -656,7 +661,7 @@
         <p>SPF, DKIM and DMARC tell you whether the sender's domain approved
           this email. A fake &ldquo;bank&rdquo; usually fails all three.</p>
         <div class="crop">
-          <div class="crop-top"><img src="/static/favicon.svg" alt=""><span>Sender check</span></div>
+          <div class="crop-top"><img src="/static/favicon.svg?v=20261125" alt=""><span>Sender check</span></div>
           <div class="kv"><span class="k">From</span><span class="v">alerts@northbank-secure[.]co</span></div>
           <div class="kv"><span class="k">SPF</span><span class="v bad">fail</span></div>
           <div class="kv"><span class="k">DKIM</span><span class="v bad">none</span></div>
@@ -671,7 +676,7 @@
           look identical. CatPhish compares every link against the brands
           scammers copy most.</p>
         <div class="crop">
-          <div class="crop-top"><img src="/static/favicon.svg" alt=""><span>Link check</span></div>
+          <div class="crop-top"><img src="/static/favicon.svg?v=20261125" alt=""><span>Link check</span></div>
           <div class="kv"><span class="k">Link</span><span class="v bad">paypa1[.]com</span></div>
           <div class="kv"><span class="k">Looks like</span><span class="v">paypal.com</span></div>
           <div class="kv"><span class="k">Trick</span><span class="v warn">1 in place of l</span></div>
@@ -685,7 +690,7 @@
         <p>Scam sites are usually days old. CatPhish looks up when each link's
           domain was registered, straight from the registry.</p>
         <div class="crop">
-          <div class="crop-top"><img src="/static/favicon.svg" alt=""><span>Domain age</span></div>
+          <div class="crop-top"><img src="/static/favicon.svg?v=20261125" alt=""><span>Domain age</span></div>
           <div class="kv"><span class="k">Domain</span><span class="v">parcelpost-redeliver[.]top</span></div>
           <div class="kv"><span class="k">Registered</span><span class="v bad">2 days ago</span></div>
           <div class="kv"><span class="k">Domain</span><span class="v">paypal.com</span></div>
@@ -818,7 +823,7 @@
   <div class="shell reveal">
     <h2>Try it on your next<br>suspicious message</h2>
     <p>Paste it in and get an answer before you click anything.</p>
-    <a href="/scan" class="btn light lg"><img class="btn-icon" src="/static/favicon.svg" alt="">Scan a message</a>
+    <a href="/scan" class="btn light lg"><img class="btn-icon" src="/static/favicon.svg?v=20261125" alt="">Scan a message</a>
     <p class="fine">Free account, no card. Offline scans are unlimited.</p>
   </div>
 </section>
@@ -829,7 +834,7 @@
     <div class="foot-grid">
       <div class="foot-brand">
         <a class="brand" href="/" aria-label="CatPhish home">
-          <img class="brand-mark" src="/static/favicon.svg" alt="" width="34" height="34">
+          <img class="brand-mark" src="/static/favicon.svg?v=20261125" alt="" width="34" height="34">
           <span class="brand-name">Cat<span class="tld">Phish</span></span>
         </a>
         <p>Phishing and smishing investigation for everyone.</p>
@@ -861,10 +866,10 @@
 </footer>
 
 <a href="/scan" class="btn light lg float-cta" id="floatCta" tabindex="-1" aria-hidden="true">
-  <img class="btn-icon" src="/static/favicon.svg" alt="">Scan a message
+  <img class="btn-icon" src="/static/favicon.svg?v=20261125" alt="">Scan a message
 </a>
 
-<script src="/static/shared.js"></script>
+<script src="/static/shared.js?v=20261125"></script>
 <script>
 // No redirect for signed-in visitors: the logo in the navbar points here, so
 // bouncing them to /dashboard makes the landing page unreachable once you
