@@ -7,7 +7,8 @@ environment variable is set:
     VT_API_KEY, ABUSEIPDB_API_KEY, URLHAUS_API_KEY
 
 Keys can also live in a .env file in the working directory.
-Every lookup fails soft, so a dead API never breaks a scan.
+Every lookup fails soft, so a dead API never breaks a scan; a lookup
+that was tried and got no answer is reported as an INFO finding.
 """
 
 from __future__ import annotations
@@ -63,12 +64,51 @@ def domain_age_days(domain: str) -> int | None:
 # Keyed providers
 # --------------------------------------------------------------------------
 
+def lookup_failed(service: str, problem) -> Finding:
+    """The finding shown when a keyed lookup was attempted but got no answer.
+
+    `problem` is the HTTP status code the service sent back (an int) or the
+    name of the exception raised while calling it (a str).
+
+    This used to be silent: a refused or timed-out lookup simply vanished
+    from the report. That hid real faults (a key that was never copied to
+    the server went unnoticed for weeks) and made a scan look more checked
+    than it was. It is INFO with no weight, so it never moves the score:
+    a missing answer is not evidence either way.
+    """
+    if type(service) is not str or service == "":
+        raise ValueError("service must be a non-empty string, like 'VirusTotal'")
+    if type(problem) is int:
+        if problem == 401 or problem == 403:
+            reason = "the API key was rejected (HTTP " + str(problem) + ")"
+        elif problem == 429:
+            reason = "the plan's request limit was reached (HTTP 429)"
+        else:
+            reason = "the service answered with HTTP " + str(problem)
+    elif type(problem) is str and problem != "":
+        if problem == "Timeout" or problem == "ReadTimeout" or problem == "ConnectTimeout":
+            reason = "the service didn't answer in time"
+        else:
+            reason = "the request failed (" + problem + ")"
+    else:
+        raise ValueError("problem must be an HTTP status code (int) "
+                         "or an exception name (non-empty str)")
+    # The detail deliberately names no domain or link, so the same failure
+    # across several lookups collapses into one line in the report.
+    return Finding(INFO, service + " lookup unavailable",
+                   service + " couldn't be checked: " + reason + ".",
+                   category="reputation")
+
 def _virustotal_domain(domain: str, key: str) -> Finding | None:
     try:
         r = requests.get(f"https://www.virustotal.com/api/v3/domains/{domain}",
                          headers={"x-apikey": key, **_UA}, timeout=TIMEOUT)
-        if r.status_code != 200:
+        if r.status_code == 404:
+            # VirusTotal has never seen the domain: an honest "no data",
+            # not a fault, so it stays out of the report as before.
             return None
+        if r.status_code != 200:
+            return lookup_failed("VirusTotal", r.status_code)
         stats = r.json()["data"]["attributes"]["last_analysis_stats"]
         bad = stats.get("malicious", 0) + stats.get("suspicious", 0)
         total = sum(stats.values()) or 1
@@ -81,8 +121,8 @@ def _virustotal_domain(domain: str, key: str) -> Finding | None:
         return Finding(OK, "VirusTotal clean",
                        f"{domain}: 0/{total} engines flag this domain.",
                        category="reputation")
-    except Exception:
-        return None
+    except Exception as exc:
+        return lookup_failed("VirusTotal", type(exc).__name__)
 
 
 def _abuseipdb(ip: str, key: str) -> Finding | None:
@@ -92,7 +132,7 @@ def _abuseipdb(ip: str, key: str) -> Finding | None:
                          headers={"Key": key, "Accept": "application/json", **_UA},
                          timeout=TIMEOUT)
         if r.status_code != 200:
-            return None
+            return lookup_failed("AbuseIPDB", r.status_code)
         data = r.json()["data"]
         score = data.get("abuseConfidenceScore", 0)
         reports = data.get("totalReports", 0)
@@ -118,32 +158,46 @@ def _abuseipdb(ip: str, key: str) -> Finding | None:
                        f"{ip}: AbuseIPDB confidence {score}%, below the "
                        "threshold AbuseIPDB itself treats as meaningful.",
                        category="reputation")
-    except Exception:
-        return None
+    except Exception as exc:
+        return lookup_failed("AbuseIPDB", type(exc).__name__)
 
 
 def _urlhaus(url: str, key: str) -> Finding | None:
+    """None means URLhaus answered and the link is not listed."""
     try:
         r = requests.post("https://urlhaus-api.abuse.ch/v1/url/",
                           data={"url": url},
                           headers={"Auth-Key": key, **_UA}, timeout=TIMEOUT)
         if r.status_code != 200:
-            return None
+            return lookup_failed("URLhaus", r.status_code)
         data = r.json()
-        if data.get("query_status") == "ok":
+        status = data.get("query_status")
+        if status == "ok":
             threat = data.get("threat", "listed")
             return Finding(BAD, "Link flagged on URLhaus",
                            f"Known-malicious URL (threat: {threat}), "
                            f"first seen {data.get('date_added', 'unknown')}.",
                            weight=30, category="reputation")
-    except Exception:
-        pass
-    return None
+        if status == "no_results":
+            return None
+        # Anything else (an unknown key, a malformed request) is URLhaus
+        # saying it couldn't answer, which is not the same as "clean".
+        return lookup_failed("URLhaus", "query_status " + str(status))
+    except Exception as exc:
+        return lookup_failed("URLhaus", type(exc).__name__)
 
 
 # --------------------------------------------------------------------------
 # Orchestrator
 # --------------------------------------------------------------------------
+
+def _already_reported(findings: list, finding: Finding) -> bool:
+    """True if a finding with the same title and detail is already listed."""
+    for existing in findings:
+        if existing.title == finding.title and existing.detail == finding.detail:
+            return True
+    return False
+
 
 def _age_finding(domain: str) -> Finding | None:
     age = domain_age_days(domain)
@@ -229,9 +283,25 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
 
         urlhaus_results = pool.map(lambda t: t(), urlhaus_tasks) \
             if urlhaus_tasks else []
-        findings += [f for f in pool.map(lambda t: t(), tasks) if f]
-        urlhaus_hits = [f for f in urlhaus_results if f]
-        findings += urlhaus_hits
+        # The same failure (say a rate limit on four VirusTotal lookups)
+        # gives four identical findings; the report needs it once.
+        for f in pool.map(lambda t: t(), tasks):
+            if f is None:
+                continue
+            if _already_reported(findings, f):
+                continue
+            findings.append(f)
+        urlhaus_hits = 0
+        urlhaus_clean = 0
+        for f in urlhaus_results:
+            if f is None:
+                urlhaus_clean += 1
+                continue
+            if f.severity == BAD:
+                urlhaus_hits += 1
+            if _already_reported(findings, f):
+                continue
+            findings.append(f)
         # Several links in one newsletter usually land on the same site.
         # Without this, a new landing domain behind five links would be
         # scored five times over.
@@ -250,9 +320,12 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                 findings.append(Finding(INFO, "Redirects not checked",
                                         "Couldn't follow a link: " + type(exc).__name__,
                                         category="url"))
-        if urlhaus_tasks and urls and not urlhaus_hits:
+        # Only links URLhaus actually answered for count as checked. Before,
+        # this said "0 of N listed" even when every lookup had failed,
+        # which read as an all-clear that never happened.
+        if urlhaus_hits == 0 and urlhaus_clean > 0:
             findings.append(Finding(INFO, "URLhaus",
-                                    f"0 of {len(urls)} links listed on URLhaus.",
+                                    f"0 of {urlhaus_clean} links listed on URLhaus.",
                                     category="reputation"))
 
     skipped = [name for name, key in (("VirusTotal", vt_key),
