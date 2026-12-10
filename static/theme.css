@@ -232,7 +232,7 @@ p{text-wrap:pretty;}
 }
 .brand{display:flex;align-items:center;gap:10px;color:var(--ink);justify-self:center;}
 .brand:hover{text-decoration:none;}
-.brand-mark{width:34px;height:34px;display:block;border-radius:50%;flex-shrink:0;}
+.brand-mark{width:34px;height:34px;display:block;object-fit:contain;flex-shrink:0;}
 .brand-name{font-family:var(--font-display);font-weight:400;font-size:28px;letter-spacing:-0.03em;line-height:1;}
 .brand-name .tld{color:var(--primary);}
 .nav-links{display:flex;align-items:center;gap:2px;flex-wrap:wrap;justify-self:start;}
@@ -269,6 +269,7 @@ p{text-wrap:pretty;}
 .navbar.overlay .brand,
 .navbar.overlay .welcome,
 .navbar.overlay .welcome b{color:#FFFFFF;}
+:root[data-theme="light"] .navbar.overlay .brand-name .tld{color:#E38A2E;}
 .navbar.overlay .theme-toggle{border-color:rgba(255,255,255,0.35);color:rgba(255,255,255,0.86);}
 
 /* --------------------------------------------------------------- buttons */

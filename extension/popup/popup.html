@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CatPhish Scanner</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <img src="../icons/icon-32.png" alt="CatPhish" class="logo" />
+      <span class="brand-name">CatPhish</span>
+    </div>
+    <span class="status-pill">Active</span>
+  </header>
+
+  <main class="main">
+    <label for="scanInput" class="label">Paste an email, text, or link</label>
+    <textarea id="scanInput" rows="4" placeholder="Paste suspicious message or URL..."></textarea>
+    <button id="scanButton" class="cta" type="button">Scan a message</button>
+
+    <section id="resultBox" class="result hidden"></section>
+
+    <section class="recent">
+      <h2 class="recent-title">Recent scans</h2>
+      <ul id="recentList" class="recent-list"></ul>
+    </section>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

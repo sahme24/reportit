@@ -1,0 +1,98 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  width: 340px;
+  background: #110D0A;
+  color: #FFFFFF;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+  padding: 14px;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.brand { display: flex; align-items: center; gap: 8px; }
+.logo { width: 22px; height: 22px; border-radius: 6px; }
+.brand-name { font-family: Georgia, serif; font-size: 16px; font-weight: 600; }
+.status-pill {
+  font-size: 11px;
+  color: #10B981;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 9999px;
+  padding: 2px 8px;
+}
+.label { display: block; font-size: 12px; color: #B8A99A; margin-bottom: 6px; }
+textarea {
+  width: 100%;
+  background: #0A0806;
+  color: #FFFFFF;
+  border: 1px solid #261C16;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 12px;
+  resize: vertical;
+  outline: none;
+}
+textarea:focus { border-color: #E07B24; }
+.cta {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 14px;
+  border: none;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  color: #110D0A;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cta:disabled { opacity: 0.6; cursor: wait; }
+.result {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #261C16;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.result.hidden { display: none; }
+.result ul { margin: 6px 0 0 16px; padding: 0; color: #B8A99A; }
+.auth-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: #F5A642;
+  text-decoration: none;
+  font-weight: 500;
+}
+.auth-link:hover { text-decoration: underline; }
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.badge.clean { color: #10B981; }
+.badge.suspicious { color: #F59E0B; }
+.badge.malicious { color: #EF4444; }
+.recent { margin-top: 14px; border-top: 1px solid #261C16; padding-top: 10px; }
+.recent-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #7A6B5D; margin: 0 0 8px; }
+.recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.recent-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #B8A99A;
+  background: #1C1510;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.recent-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

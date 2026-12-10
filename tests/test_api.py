@@ -34,6 +34,12 @@ def test_public_pages_render():
         assert r.status_code == 200, path
 
 
+def test_favicon_ico_serves():
+    r = client.get("/favicon.ico")
+    assert r.status_code == 200
+    assert "icon" in r.headers.get("content-type", "").lower()
+
+
 def test_scan_requires_auth():
     r = client.post("/api/scan", json={"raw": "hello"})
     assert r.status_code == 401

@@ -1028,6 +1028,11 @@ def health() -> dict:
     return {"status": "ok"}
 
 
+@app.get("/favicon.ico")
+def page_favicon() -> FileResponse:
+    return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
+
+
 @app.get("/")
 def page_index() -> FileResponse:
     return FileResponse(STATIC / "index.html")

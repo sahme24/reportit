@@ -1,221 +1,351 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
-  <!-- CatPhish hero: a street at night. Someone in a lit window reads a
-       text on their phone; an amber line runs from that phone across the
-       gap to a cat on the next roof, who has caught it. The line is the
-       phish, and the cat is the one that catches it.
-       Flat vector on purpose: original art in the spirit of a painted
-       night scene, drawn in CatPhish's own warm palette. -->
+  <!-- CatPhish hero: warm-noir canal at night. Cat in lit window fishing
+       with an amber line; breaching fish cycle through Clean, Suspicious,
+       and Malicious verdict glows. -->
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <style>
+      @keyframes heroWindowPulse {
+        0%, 100% { opacity: 0.72; }
+        50% { opacity: 0.92; }
+      }
+      @keyframes heroLineSway {
+        0%, 100% { transform: translateY(0px); }
+        16% { transform: translateY(2.5px); }
+        33% { transform: translateY(0px); }
+        50% { transform: translateY(2.5px); }
+        66% { transform: translateY(0px); }
+        83% { transform: translateY(2.5px); }
+      }
+      @keyframes heroRippleDrift {
+        0%, 100% { transform: translateX(0px); opacity: 0.34; }
+        50% { transform: translateX(16px); opacity: 0.56; }
+      }
+      @keyframes heroBreach {
+        0%, 4% { transform: translate(0px, 58px) rotate(12deg) scale(0.9); opacity: 0; }
+        11% { transform: translate(0px, 0px) rotate(-4deg) scale(1); opacity: 1; }
+        18% { transform: translate(0px, -4px) rotate(2deg) scale(1.02); opacity: 1; }
+        25% { transform: translate(0px, 56px) rotate(16deg) scale(0.92); opacity: 0; }
+        33%, 100% { transform: translate(0px, 58px) rotate(12deg) scale(0.9); opacity: 0; }
+      }
+      @keyframes heroRing {
+        0%, 5% { transform: scale(0.38); opacity: 0; }
+        10% { opacity: 0.8; }
+        24% { transform: scale(1.45); opacity: 0; }
+        100% { transform: scale(1.45); opacity: 0; }
+      }
+      @keyframes heroRingTwo {
+        0%, 8% { transform: scale(0.32); opacity: 0; }
+        13% { opacity: 0.55; }
+        27% { transform: scale(1.75); opacity: 0; }
+        100% { transform: scale(1.75); opacity: 0; }
+      }
+      @keyframes heroChip {
+        0%, 7% { opacity: 0; transform: translateY(6px); }
+        12%, 21% { opacity: 0.92; transform: translateY(0px); }
+        26%, 100% { opacity: 0; transform: translateY(-3px); }
+      }
+      .hero-win-pulse { animation: heroWindowPulse 6s ease-in-out infinite; }
+      .hero-line-anim { transform-origin: 512px 598px; animation: heroLineSway 18s ease-in-out infinite; }
+      .hero-shimmer { animation: heroRippleDrift 7s ease-in-out infinite; }
+      .hero-shimmer-b { animation: heroRippleDrift 9s ease-in-out -3.5s infinite; }
+
+      .catch-fish { transform-box: fill-box; transform-origin: center bottom; opacity: 0; }
+      .catch-ring-a { transform-origin: 1235px 824px; opacity: 0; }
+      .catch-ring-b { transform-origin: 1235px 824px; opacity: 0; }
+      .catch-chip { opacity: 0; }
+
+      .s1 .catch-fish { animation: heroBreach 18s cubic-bezier(0.22, 1, 0.36, 1) 0s infinite; }
+      .s1 .catch-ring-a { animation: heroRing 18s ease-out 0s infinite; }
+      .s1 .catch-ring-b { animation: heroRingTwo 18s ease-out 0s infinite; }
+      .s1 .catch-chip { animation: heroChip 18s ease-out 0s infinite; }
+
+      .s2 .catch-fish { animation: heroBreach 18s cubic-bezier(0.22, 1, 0.36, 1) -12s infinite; }
+      .s2 .catch-ring-a { animation: heroRing 18s ease-out -12s infinite; }
+      .s2 .catch-ring-b { animation: heroRingTwo 18s ease-out -12s infinite; }
+      .s2 .catch-chip { animation: heroChip 18s ease-out -12s infinite; }
+
+      .s3 .catch-fish { animation: heroBreach 18s cubic-bezier(0.22, 1, 0.36, 1) -6s infinite; }
+      .s3 .catch-ring-a { animation: heroRing 18s ease-out -6s infinite; }
+      .s3 .catch-ring-b { animation: heroRingTwo 18s ease-out -6s infinite; }
+      .s3 .catch-chip { animation: heroChip 18s ease-out -6s infinite; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .hero-win-pulse, .hero-line-anim, .hero-shimmer, .hero-shimmer-b,
+        .catch-fish, .catch-ring-a, .catch-ring-b, .catch-chip {
+          animation: none !important;
+        }
+        .s1 .catch-fish { opacity: 1; transform: none; }
+        .s1 .catch-ring-a { opacity: 0.55; transform: scale(1); }
+        .s1 .catch-chip { opacity: 0.9; transform: none; }
+      }
+    </style>
+
+    <linearGradient id="hero-sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#0F0B08"/>
-      <stop offset="0.6" stop-color="#1C140D"/>
-      <stop offset="1" stop-color="#2A1C10"/>
+      <stop offset="0.58" stop-color="#17110B"/>
+      <stop offset="1" stop-color="#21170E"/>
     </linearGradient>
-    <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#30251B"/>
-      <stop offset="1" stop-color="#1B140E"/>
+    <linearGradient id="hero-canal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0C0907"/>
+      <stop offset="0.45" stop-color="#0A0806"/>
+      <stop offset="1" stop-color="#050403"/>
     </linearGradient>
-    <linearGradient id="wall2" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2A2018"/>
-      <stop offset="1" stop-color="#16110C"/>
+    <linearGradient id="hero-wall" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2E2219"/>
+      <stop offset="1" stop-color="#1A130D"/>
     </linearGradient>
-    <linearGradient id="glass-lit" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#F9BE6A"/>
-      <stop offset="1" stop-color="#DD7A1C"/>
+    <linearGradient id="hero-glass-lit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F8BF69"/>
+      <stop offset="1" stop-color="#DC791B"/>
     </linearGradient>
-    <radialGradient id="glass-hot" cx="45%" cy="40%" r="60%">
-      <stop offset="0" stop-color="#FFE3B0" stop-opacity="0.75"/>
-      <stop offset="1" stop-color="#FFE3B0" stop-opacity="0"/>
+    <radialGradient id="hero-glass-hot" cx="46%" cy="42%" r="60%">
+      <stop offset="0" stop-color="#FFE5B4" stop-opacity="0.78"/>
+      <stop offset="1" stop-color="#FFE5B4" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="glass-dark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1F1812"/>
-      <stop offset="1" stop-color="#120E0A"/>
+    <linearGradient id="hero-glass-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1E1711"/>
+      <stop offset="1" stop-color="#110D0A"/>
     </linearGradient>
-    <radialGradient id="spill" cx="50%" cy="35%" r="50%">
-      <stop offset="0" stop-color="#E38A2E" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#E38A2E" stop-opacity="0"/>
+    <radialGradient id="hero-spill" cx="50%" cy="35%" r="50%">
+      <stop offset="0" stop-color="#E07B24" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#E07B24" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="phone-glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0" stop-color="#FFF4DE" stop-opacity="0.9"/>
-      <stop offset="0.4" stop-color="#FFE0A8" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#FFE0A8" stop-opacity="0"/>
+    <radialGradient id="hero-water-spill" cx="50%" cy="30%" r="55%">
+      <stop offset="0" stop-color="#F5A642" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#F5A642" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="vignette" cx="55%" cy="45%" r="75%">
-      <stop offset="0.55" stop-color="#000" stop-opacity="0"/>
-      <stop offset="1" stop-color="#000" stop-opacity="0.55"/>
+    <radialGradient id="hero-vignette" cx="55%" cy="45%" r="76%">
+      <stop offset="0.58" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0.52"/>
     </radialGradient>
-    <pattern id="brick" width="64" height="36" patternUnits="userSpaceOnUse">
-      <path d="M0 18 H64 M0 36 H64 M20 0 V18 M52 18 V36" stroke="#000" stroke-width="2" opacity="0.16"/>
+    <pattern id="hero-brick" width="64" height="36" patternUnits="userSpaceOnUse">
+      <path d="M0 18 H64 M0 36 H64 M20 0 V18 M52 18 V36" stroke="#000" stroke-width="2" opacity="0.17"/>
     </pattern>
-    <mask id="moon-cut">
+    <mask id="hero-moon-cut">
       <rect width="1600" height="900" fill="#fff"/>
-      <circle cx="1398" cy="140" r="34" fill="#000"/>
+      <circle cx="1364" cy="134" r="32" fill="#000"/>
     </mask>
+    <clipPath id="hero-water-above">
+      <rect x="0" y="0" width="1600" height="825"/>
+    </clipPath>
+    <filter id="hero-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
   </defs>
-  <rect width="1600" height="900" fill="url(#sky)"/>
-  <circle cx="930" cy="70" r="1.6" fill="#F6E7CC" opacity="0.75"/>
-  <circle cx="1010" cy="160" r="1.1" fill="#F6E7CC" opacity="0.45"/>
-  <circle cx="1080" cy="60" r="1.1" fill="#F6E7CC" opacity="0.75"/>
-  <circle cx="1150" cy="210" r="1.6" fill="#F6E7CC" opacity="0.45"/>
-  <circle cx="1220" cy="110" r="1.1" fill="#F6E7CC" opacity="0.75"/>
-  <circle cx="1290" cy="260" r="1.1" fill="#F6E7CC" opacity="0.45"/>
-  <circle cx="1480" cy="220" r="1.6" fill="#F6E7CC" opacity="0.75"/>
-  <circle cx="1540" cy="90" r="1.1" fill="#F6E7CC" opacity="0.45"/>
-  <circle cx="1060" cy="300" r="1.1" fill="#F6E7CC" opacity="0.75"/>
-  <circle cx="1180" cy="360" r="1.6" fill="#F6E7CC" opacity="0.45"/>
-  <circle cx="1330" cy="330" r="1.1" fill="#F6E7CC" opacity="0.75"/>
-  <circle cx="1440" cy="400" r="1.1" fill="#F6E7CC" opacity="0.45"/>
-  <circle cx="980" cy="420" r="1.6" fill="#F6E7CC" opacity="0.75"/>
-  <circle cx="1510" cy="320" r="1.1" fill="#F6E7CC" opacity="0.45"/>
-  <circle cx="1250" cy="30" r="1.1" fill="#F6E7CC" opacity="0.75"/>
-  <circle cx="900" cy="250" r="1.6" fill="#F6E7CC" opacity="0.45"/>
-  <circle cx="1380" cy="150" r="36" fill="#F3DDB4" mask="url(#moon-cut)"/>
-  <path d="M860 900 V700 H930 V660 H990 V700 H1040 V640 H1120 V600 H1160 V640 H1600 V900 Z" fill="#17110C"/>
-  <rect x="-20" y="112" width="880" height="800" fill="url(#wall)"/>
-  <rect x="-20" y="112" width="880" height="800" fill="url(#brick)"/>
-  <rect x="-30" y="92" width="905" height="30" fill="#3E3023"/>
-  <rect x="-30" y="122" width="905" height="10" fill="#120D09" opacity="0.6"/>
-  <rect x="-10" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="20" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="50" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="80" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="110" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="140" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="170" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="200" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="230" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="260" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="290" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="320" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="350" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="380" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="410" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="440" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="470" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="500" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="530" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="560" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="590" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="620" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="650" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="680" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="710" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="740" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="770" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="800" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="830" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="860" y="132" width="14" height="12" fill="#2C2219"/>
-  <rect x="54" y="164" width="182" height="272" rx="3" fill="#3A2D21"/>
-  <rect x="64" y="174" width="162" height="252" fill="#251C14"/>
-  <rect x="70" y="180" width="150" height="240" fill="url(#glass-lit)"/>
-  <rect x="70" y="180" width="150" height="240" fill="url(#glass-hot)"/>
-  <!-- potted plant on the inside sill -->
-  <path d="M120 395 C104 360 92 330 98 300 C112 330 120 350 126 380 Z" fill="#2A1A0E"/>
-  <path d="M132 392 C138 350 150 322 170 306 C162 340 150 368 140 394 Z" fill="#2A1A0E"/>
-  <path d="M126 390 C122 350 118 320 128 286 C136 322 136 356 134 390 Z" fill="#2A1A0E"/>
-  <path d="M106 392 H158 L150 420 H114 Z" fill="#22160C"/>
-  <rect x="70" y="244" width="150" height="7" fill="#2A2018"/>
-  <rect x="42" y="434" width="206" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="46" y="450" width="198" height="5" fill="#1A130D" opacity="0.7"/>
-  <ellipse cx="145" cy="490" rx="150" ry="60" fill="url(#spill)"/>
-  <rect x="574" y="164" width="182" height="272" rx="3" fill="#3A2D21"/>
-  <rect x="584" y="174" width="162" height="252" fill="#251C14"/>
-  <rect x="590" y="180" width="150" height="240" fill="url(#glass-lit)"/>
-  <rect x="590" y="180" width="150" height="240" fill="url(#glass-hot)"/>
-  <!-- half-drawn curtain -->
-  <path d="M590 180 H650 C640 250 646 340 662 420 H590 Z" fill="#B9601A" opacity="0.55"/>
-  <path d="M600 180 V420 M616 180 C612 260 616 340 626 420" stroke="#8E4710" stroke-width="2" opacity="0.5"/>
-  <rect x="590" y="244" width="150" height="7" fill="#2A2018"/>
-  <rect x="562" y="434" width="206" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="566" y="450" width="198" height="5" fill="#1A130D" opacity="0.7"/>
-  <ellipse cx="665" cy="490" rx="150" ry="60" fill="url(#spill)"/>
-  <rect x="314" y="484" width="192" height="272" rx="3" fill="#3A2D21"/>
-  <rect x="324" y="494" width="172" height="252" fill="#251C14"/>
-  <rect x="330" y="500" width="160" height="240" fill="url(#glass-lit)"/>
-  <rect x="330" y="500" width="160" height="240" fill="url(#glass-hot)"/>
-  <!-- the reader: sitting sideways on the window seat, knees up, phone lit -->
-  <ellipse cx="434" cy="610" rx="58" ry="58" fill="url(#phone-glow)"/>
-  <circle cx="396" cy="596" r="20" fill="#130C07"/>
-  <circle cx="382" cy="582" r="11" fill="#130C07"/>
-  <path d="M388 612 C370 636 364 680 374 722 L450 722 C452 706 442 696 430 692 L420 690 C416 660 412 628 402 614 Z" fill="#130C07"/>
-  <path d="M392 714 C414 670 446 660 462 676 L476 740 L434 740 C436 722 432 710 422 706 Z" fill="#130C07"/>
-  <path d="M404 632 Q432 660 434 618" fill="none" stroke="#130C07" stroke-width="13" stroke-linecap="round"/>
-  <rect x="428" y="600" width="10" height="17" rx="2" fill="#FFF1D6" transform="rotate(-18 428 600)"/>
-  <rect x="330" y="564" width="160" height="7" fill="#2A2018"/>
-  <rect x="302" y="754" width="216" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="306" y="770" width="208" height="5" fill="#1A130D" opacity="0.7"/>
-  <ellipse cx="410" cy="810" rx="160" ry="60" fill="url(#spill)"/>
-  <rect x="54" y="484" width="182" height="272" rx="3" fill="#3A2D21"/>
-  <rect x="64" y="494" width="162" height="252" fill="#251C14"/>
-  <rect x="70" y="500" width="150" height="240" fill="url(#glass-dark)"/>
-  <path d="M88 710 L180 526" stroke="#3B3026" stroke-width="2" opacity="0.6"/>
-  <rect x="70" y="564" width="150" height="7" fill="#2A2018"/>
-  <rect x="42" y="754" width="206" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="46" y="770" width="198" height="5" fill="#1A130D" opacity="0.7"/>
-  <rect x="574" y="484" width="182" height="272" rx="3" fill="#3A2D21"/>
-  <rect x="584" y="494" width="162" height="252" fill="#251C14"/>
-  <rect x="590" y="500" width="150" height="240" fill="url(#glass-dark)"/>
-  <path d="M608 710 L700 526" stroke="#3B3026" stroke-width="2" opacity="0.6"/>
-  <rect x="590" y="564" width="150" height="7" fill="#2A2018"/>
-  <rect x="562" y="754" width="206" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="566" y="770" width="198" height="5" fill="#1A130D" opacity="0.7"/>
-  <rect x="54" y="804" width="182" height="272" rx="3" fill="#3A2D21"/>
-  <rect x="64" y="814" width="162" height="252" fill="#251C14"/>
-  <rect x="70" y="820" width="150" height="240" fill="url(#glass-dark)"/>
-  <path d="M88 1030 L180 846" stroke="#3B3026" stroke-width="2" opacity="0.6"/>
-  <rect x="70" y="884" width="150" height="7" fill="#2A2018"/>
-  <rect x="42" y="1074" width="206" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="46" y="1090" width="198" height="5" fill="#1A130D" opacity="0.7"/>
-  <rect x="314" y="164" width="192" height="272" rx="3" fill="#3A2D21"/>
-  <rect x="324" y="174" width="172" height="252" fill="#251C14"/>
-  <rect x="330" y="180" width="160" height="240" fill="url(#glass-dark)"/>
-  <path d="M348 390 L450 206" stroke="#3B3026" stroke-width="2" opacity="0.6"/>
-  <rect x="330" y="244" width="160" height="7" fill="#2A2018"/>
-  <rect x="302" y="434" width="216" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="306" y="450" width="208" height="5" fill="#1A130D" opacity="0.7"/>
-  <rect x="574" y="804" width="182" height="272" rx="3" fill="#3A2D21"/>
-  <rect x="584" y="814" width="162" height="252" fill="#251C14"/>
-  <rect x="590" y="820" width="150" height="240" fill="url(#glass-lit)"/>
-  <rect x="590" y="820" width="150" height="240" fill="url(#glass-hot)"/>
-  <rect x="590" y="884" width="150" height="7" fill="#2A2018"/>
-  <rect x="562" y="1074" width="206" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="566" y="1090" width="198" height="5" fill="#1A130D" opacity="0.7"/>
-  <ellipse cx="665" cy="1130" rx="150" ry="60" fill="url(#spill)"/>
-  <rect x="1030" y="610" width="600" height="300" fill="url(#wall2)"/>
-  <rect x="1030" y="610" width="600" height="300" fill="url(#brick)"/>
-  <rect x="1018" y="594" width="620" height="22" fill="#3A2D21"/>
-  <rect x="1174" y="652" width="162" height="212" rx="3" fill="#3A2D21"/>
-  <rect x="1184" y="662" width="142" height="192" fill="#251C14"/>
-  <rect x="1190" y="668" width="130" height="180" fill="url(#glass-lit)"/>
-  <rect x="1190" y="668" width="130" height="180" fill="url(#glass-hot)"/>
-  <rect x="1190" y="732" width="130" height="7" fill="#2A2018"/>
-  <rect x="1162" y="862" width="186" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="1166" y="878" width="178" height="5" fill="#1A130D" opacity="0.7"/>
-  <ellipse cx="1255" cy="918" rx="130" ry="60" fill="url(#spill)"/>
-  <rect x="1404" y="652" width="162" height="212" rx="3" fill="#3A2D21"/>
-  <rect x="1414" y="662" width="142" height="192" fill="#251C14"/>
-  <rect x="1420" y="668" width="130" height="180" fill="url(#glass-dark)"/>
-  <path d="M1438 818 L1510 694" stroke="#3B3026" stroke-width="2" opacity="0.6"/>
-  <rect x="1420" y="732" width="130" height="7" fill="#2A2018"/>
-  <rect x="1392" y="862" width="186" height="16" rx="2" fill="#4A3A2B"/>
-  <rect x="1396" y="878" width="178" height="5" fill="#1A130D" opacity="0.7"/>
-  <!-- the lynx, on the ledge, with the phish it has caught in its jaws.
-       A lynx to match the logo: tall tufted ears, a spiked cheek ruff
-       and a short bobtail are what make the silhouette read as one. -->
-  <path d="M1268 846 C1282 848 1288 858 1281 868" fill="none" stroke="#120C08" stroke-width="10" stroke-linecap="round"/>
-  <ellipse cx="1250" cy="830" rx="25" ry="34" fill="#120C08"/>
-  <circle cx="1236" cy="786" r="17" fill="#120C08"/>
-  <path d="M1220 788 L1210 802 L1222 798 L1219 810 L1231 802 L1240 808 L1244 800 L1255 805 L1252 790 Z" fill="#120C08"/>
-  <path d="M1221 780 L1219 748 L1236 770 Z" fill="#120C08"/>
-  <path d="M1237 770 L1253 748 L1253 780 Z" fill="#120C08"/>
-  <path d="M1219 750 L1216 734" stroke="#120C08" stroke-width="3" stroke-linecap="round"/>
-  <path d="M1253 750 L1256 734" stroke="#120C08" stroke-width="3" stroke-linecap="round"/>
-  <ellipse cx="1238" cy="860" rx="20" ry="6" fill="#120C08"/>
-  <path d="M1224 793 C1217 787 1203 791 1197 800 C1203 807 1216 805 1224 798 Z" fill="#E8913A"/>
-  <path d="M1198 800 L1189 793 L1190 807 Z" fill="#E8913A"/>
-  <circle cx="1217" cy="794" r="1.6" fill="#120C08"/>
-  <!-- the phish: one amber line from the phone to the cat -->
-  <path d="M434 610 C 560 640, 640 860, 860 820 S 1110 690, 1222 792" fill="none"
-        stroke="#E8913A" stroke-width="3" stroke-linecap="round" opacity="0.95"/>
-  <rect width="1600" height="900" fill="url(#vignette)"/>
+
+  <!-- Night sky (open dark negative space on upper and center right) -->
+  <rect width="1600" height="900" fill="url(#hero-sky)"/>
+
+  <!-- Subtle stars -->
+  <g fill="#F4E4C1">
+    <circle cx="920" cy="72" r="1.5" opacity="0.72"/>
+    <circle cx="1015" cy="154" r="1.1" opacity="0.45"/>
+    <circle cx="1090" cy="64" r="1.2" opacity="0.7"/>
+    <circle cx="1165" cy="204" r="1.4" opacity="0.42"/>
+    <circle cx="1230" cy="108" r="1.1" opacity="0.68"/>
+    <circle cx="1295" cy="252" r="1.2" opacity="0.45"/>
+    <circle cx="1470" cy="212" r="1.5" opacity="0.72"/>
+    <circle cx="1536" cy="92" r="1.1" opacity="0.45"/>
+    <circle cx="1065" cy="312" r="1.1" opacity="0.58"/>
+    <circle cx="1192" cy="368" r="1.4" opacity="0.38"/>
+    <circle cx="1445" cy="382" r="1.1" opacity="0.42"/>
+    <circle cx="975" cy="420" r="1.4" opacity="0.55"/>
+    <circle cx="1508" cy="322" r="1.1" opacity="0.42"/>
+    <circle cx="1256" cy="34" r="1.1" opacity="0.65"/>
+  </g>
+
+  <!-- Crescent moon in top-right sky -->
+  <circle cx="1346" cy="144" r="34" fill="#F4E4C1" mask="url(#hero-moon-cut)"/>
+
+  <!-- Left apartment brick facade -->
+  <rect x="-20" y="108" width="845" height="650" fill="url(#hero-wall)"/>
+  <rect x="-20" y="108" width="845" height="650" fill="url(#hero-brick)"/>
+  <rect x="-30" y="88" width="868" height="28" fill="#3C2E22"/>
+  <rect x="-30" y="116" width="868" height="10" fill="#120D09" opacity="0.6"/>
+  <g fill="#2A2018">
+    <rect x="-10" y="126" width="14" height="11"/><rect x="20" y="126" width="14" height="11"/>
+    <rect x="50" y="126" width="14" height="11"/><rect x="80" y="126" width="14" height="11"/>
+    <rect x="110" y="126" width="14" height="11"/><rect x="140" y="126" width="14" height="11"/>
+    <rect x="170" y="126" width="14" height="11"/><rect x="200" y="126" width="14" height="11"/>
+    <rect x="230" y="126" width="14" height="11"/><rect x="260" y="126" width="14" height="11"/>
+    <rect x="290" y="126" width="14" height="11"/><rect x="320" y="126" width="14" height="11"/>
+    <rect x="350" y="126" width="14" height="11"/><rect x="380" y="126" width="14" height="11"/>
+    <rect x="410" y="126" width="14" height="11"/><rect x="440" y="126" width="14" height="11"/>
+    <rect x="470" y="126" width="14" height="11"/><rect x="500" y="126" width="14" height="11"/>
+    <rect x="530" y="126" width="14" height="11"/><rect x="560" y="126" width="14" height="11"/>
+    <rect x="590" y="126" width="14" height="11"/><rect x="620" y="126" width="14" height="11"/>
+    <rect x="650" y="126" width="14" height="11"/><rect x="680" y="126" width="14" height="11"/>
+    <rect x="710" y="126" width="14" height="11"/><rect x="740" y="126" width="14" height="11"/>
+    <rect x="770" y="126" width="14" height="11"/><rect x="800" y="126" width="14" height="11"/>
+  </g>
+
+  <!-- Upper-left lit window with plant -->
+  <rect x="54" y="158" width="182" height="264" rx="3" fill="#3A2D21"/>
+  <rect x="64" y="168" width="162" height="244" fill="#251C14"/>
+  <rect x="70" y="174" width="150" height="232" fill="url(#hero-glass-lit)"/>
+  <rect class="hero-win-pulse" x="70" y="174" width="150" height="232" fill="url(#hero-glass-hot)"/>
+  <path d="M120 382 C104 348 92 318 98 288 C112 318 120 338 126 368 Z" fill="#22160C"/>
+  <path d="M132 379 C138 338 150 310 170 294 C162 328 150 356 140 381 Z" fill="#22160C"/>
+  <path d="M126 377 C122 338 118 308 128 274 C136 310 136 344 134 377 Z" fill="#22160C"/>
+  <path d="M106 379 H158 L150 406 H114 Z" fill="#1C1209"/>
+  <rect x="70" y="238" width="150" height="7" fill="#2A2018"/>
+  <rect x="42" y="420" width="206" height="16" rx="2" fill="#4A3A2B"/>
+  <rect x="46" y="436" width="198" height="5" fill="#1A130D" opacity="0.7"/>
+  <ellipse cx="145" cy="476" rx="145" ry="56" fill="url(#hero-spill)"/>
+
+  <!-- Upper-middle dark window -->
+  <rect x="308" y="158" width="188" height="264" rx="3" fill="#3A2D21"/>
+  <rect x="318" y="168" width="168" height="244" fill="#251C14"/>
+  <rect x="324" y="174" width="156" height="232" fill="url(#hero-glass-dark)"/>
+  <path d="M342 380 L444 200" stroke="#3B3026" stroke-width="2" opacity="0.55"/>
+  <rect x="324" y="238" width="156" height="7" fill="#2A2018"/>
+  <rect x="296" y="420" width="212" height="16" rx="2" fill="#4A3A2B"/>
+  <rect x="300" y="436" width="204" height="5" fill="#1A130D" opacity="0.7"/>
+
+  <!-- Upper-right lit window with curtain -->
+  <rect x="556" y="158" width="182" height="264" rx="3" fill="#3A2D21"/>
+  <rect x="566" y="168" width="162" height="244" fill="#251C14"/>
+  <rect x="572" y="174" width="150" height="232" fill="url(#hero-glass-lit)"/>
+  <rect class="hero-win-pulse" x="572" y="174" width="150" height="232" fill="url(#hero-glass-hot)"/>
+  <path d="M572 174 H632 C622 242 628 328 644 406 H572 Z" fill="#B9601A" opacity="0.52"/>
+  <path d="M582 174 V406 M598 174 C594 252 598 328 608 406" stroke="#8E4710" stroke-width="2" opacity="0.48"/>
+  <rect x="572" y="238" width="150" height="7" fill="#2A2018"/>
+  <rect x="544" y="420" width="206" height="16" rx="2" fill="#4A3A2B"/>
+  <rect x="548" y="436" width="198" height="5" fill="#1A130D" opacity="0.7"/>
+  <ellipse cx="647" cy="476" rx="145" ry="56" fill="url(#hero-spill)"/>
+
+  <!-- Lower-left dark window -->
+  <rect x="54" y="464" width="182" height="258" rx="3" fill="#3A2D21"/>
+  <rect x="64" y="474" width="162" height="238" fill="#251C14"/>
+  <rect x="70" y="480" width="150" height="226" fill="url(#hero-glass-dark)"/>
+  <path d="M88 678 L180 506" stroke="#3B3026" stroke-width="2" opacity="0.55"/>
+  <rect x="70" y="544" width="150" height="7" fill="#2A2018"/>
+  <rect x="42" y="720" width="206" height="16" rx="2" fill="#4A3A2B"/>
+  <rect x="46" y="736" width="198" height="5" fill="#1A130D" opacity="0.7"/>
+
+  <!-- Lower-right dark window -->
+  <rect x="556" y="464" width="182" height="258" rx="3" fill="#3A2D21"/>
+  <rect x="566" y="474" width="162" height="238" fill="#251C14"/>
+  <rect x="572" y="480" width="150" height="226" fill="url(#hero-glass-dark)"/>
+  <path d="M590 678 L682 506" stroke="#3B3026" stroke-width="2" opacity="0.55"/>
+  <rect x="572" y="544" width="150" height="7" fill="#2A2018"/>
+  <rect x="544" y="720" width="206" height="16" rx="2" fill="#4A3A2B"/>
+  <rect x="548" y="736" width="198" height="5" fill="#1A130D" opacity="0.7"/>
+
+  <!-- Lower-middle lit window: cat fishing from sill -->
+  <rect x="308" y="464" width="188" height="258" rx="3" fill="#3A2D21"/>
+  <rect x="318" y="474" width="168" height="238" fill="#251C14"/>
+  <rect x="324" y="480" width="156" height="226" fill="url(#hero-glass-lit)"/>
+  <rect class="hero-win-pulse" x="324" y="480" width="156" height="226" fill="url(#hero-glass-hot)"/>
+
+  <!-- Cat silhouette sitting on sill holding fishing rod -->
+  <g fill="#120C08">
+    <!-- Seated body and curled tail -->
+    <path d="M358 706 C340 698 334 672 340 644 C343 633 349 636 348 648 C344 670 350 688 364 694 Z"/>
+    <path d="M362 706 C362 678 370 652 385 642 C398 640 407 652 409 672 L412 706 Z"/>
+    <!-- Head and pointed ears facing right -->
+    <circle cx="394" cy="634" r="14.5"/>
+    <path d="M382 626 L383 606 L395 622 Z"/>
+    <path d="M396 622 L407 608 L407 627 Z"/>
+    <!-- Arms gripping the rod -->
+    <path d="M398 656 Q418 662 426 654" fill="none" stroke="#120C08" stroke-width="7.5" stroke-linecap="round"/>
+    <!-- Fishing rod extending out the open window -->
+    <path d="M402 666 L512 598" fill="none" stroke="#120C08" stroke-width="3.2" stroke-linecap="round"/>
+    <circle cx="426" cy="652" r="4.5"/>
+  </g>
+  <rect x="324" y="544" width="156" height="7" fill="#2A2018"/>
+  <rect x="296" y="720" width="212" height="16" rx="2" fill="#4A3A2B"/>
+  <rect x="300" y="736" width="204" height="5" fill="#1A130D" opacity="0.7"/>
+
+  <!-- Canal waterline strip -->
+  <rect x="0" y="746" width="1600" height="154" fill="url(#hero-canal)"/>
+  <line x1="0" y1="746" x2="1600" y2="746" stroke="#3B2C1E" stroke-width="1.5" opacity="0.45"/>
+
+  <!-- Warm window reflection in canal -->
+  <ellipse cx="402" cy="824" rx="140" ry="52" fill="url(#hero-water-spill)"/>
+  <g fill="none" stroke="#F5A642" stroke-linecap="round" opacity="0.22">
+    <path class="hero-shimmer" d="M342 784 Q402 778 462 784" stroke-width="2.5"/>
+    <path class="hero-shimmer-b" d="M356 812 Q404 818 450 812" stroke-width="2"/>
+    <path class="hero-shimmer" d="M368 842 Q402 837 438 842" stroke-width="1.6"/>
+  </g>
+
+  <!-- Subtle dark canal surface ripples -->
+  <g fill="none" stroke="#2D2218" stroke-width="1.6" stroke-linecap="round">
+    <path class="hero-shimmer" d="M120 806 Q190 801 260 806"/>
+    <path class="hero-shimmer-b" d="M560 832 Q650 826 740 832"/>
+    <path class="hero-shimmer" d="M840 794 Q920 798 1000 794"/>
+    <path class="hero-shimmer-b" d="M1360 854 Q1450 848 1540 854"/>
+  </g>
+
+  <!-- Glowing amber fishing line into bottom-right canal -->
+  <g class="hero-line-anim">
+    <path d="M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824"
+          fill="none" stroke="#F5A642" stroke-width="5.5" stroke-linecap="round" opacity="0.22" filter="url(#hero-glow)"/>
+    <path d="M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824"
+          fill="none" stroke="#E07B24" stroke-width="2.4" stroke-linecap="round" opacity="0.96"/>
+  </g>
+
+  <!-- Catch cycle: Clean (#10B981) -> Suspicious (#F59E0B) -> Malicious (#EF4444) -->
+  <!-- State 1: Clean -->
+  <g class="s1">
+    <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#10B981" stroke-width="2"/>
+    <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#10B981" stroke-width="1.3"/>
+    <g clip-path="url(#hero-water-above)">
+      <g class="catch-fish" filter="url(#hero-glow)">
+        <path d="M1205 802 C1216 783 1241 781 1257 795 L1274 785 L1269 802 L1274 818 L1257 808 C1241 820 1216 818 1205 802 Z"
+              fill="#10B981"/>
+        <path d="M1231 786 L1242 775 L1245 788 Z" fill="#10B981"/>
+        <circle cx="1216" cy="798" r="2.2" fill="#0A0806"/>
+      </g>
+    </g>
+    <g class="catch-chip">
+      <rect x="1194" y="732" width="84" height="24" rx="12" fill="#14100C" stroke="#10B981" stroke-opacity="0.55" stroke-width="1"/>
+      <circle cx="1208" cy="744" r="3.5" fill="#10B981"/>
+      <text x="1218" y="748" fill="#ECFDF5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">CLEAN</text>
+    </g>
+  </g>
+
+  <!-- State 2: Suspicious -->
+  <g class="s2">
+    <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#F59E0B" stroke-width="2"/>
+    <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#F59E0B" stroke-width="1.3"/>
+    <g clip-path="url(#hero-water-above)">
+      <g class="catch-fish" filter="url(#hero-glow)">
+        <path d="M1205 802 C1216 783 1241 781 1257 795 L1274 785 L1269 802 L1274 818 L1257 808 C1241 820 1216 818 1205 802 Z"
+              fill="#F59E0B"/>
+        <path d="M1231 786 L1242 775 L1245 788 Z" fill="#F59E0B"/>
+        <circle cx="1216" cy="798" r="2.2" fill="#0A0806"/>
+      </g>
+    </g>
+    <g class="catch-chip">
+      <rect x="1177" y="732" width="118" height="24" rx="12" fill="#14100C" stroke="#F59E0B" stroke-opacity="0.6" stroke-width="1"/>
+      <circle cx="1191" cy="744" r="3.5" fill="#F59E0B"/>
+      <text x="1201" y="748" fill="#FFFBEB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">SUSPICIOUS</text>
+    </g>
+  </g>
+
+  <!-- State 3: Malicious -->
+  <g class="s3">
+    <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#EF4444" stroke-width="2"/>
+    <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#EF4444" stroke-width="1.3"/>
+    <g clip-path="url(#hero-water-above)">
+      <g class="catch-fish" filter="url(#hero-glow)">
+        <path d="M1205 802 C1216 783 1241 781 1257 795 L1274 785 L1269 802 L1274 818 L1257 808 C1241 820 1216 818 1205 802 Z"
+              fill="#EF4444"/>
+        <path d="M1231 786 L1242 775 L1245 788 Z" fill="#EF4444"/>
+        <circle cx="1216" cy="798" r="2.2" fill="#0A0806"/>
+      </g>
+    </g>
+    <g class="catch-chip">
+      <rect x="1182" y="732" width="108" height="24" rx="12" fill="#14100C" stroke="#EF4444" stroke-opacity="0.6" stroke-width="1"/>
+      <circle cx="1196" cy="744" r="3.5" fill="#EF4444"/>
+      <text x="1206" y="748" fill="#FEF2F2" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">MALICIOUS</text>
+    </g>
+  </g>
+
+  <rect width="1600" height="900" fill="url(#hero-vignette)"/>
 </svg>
