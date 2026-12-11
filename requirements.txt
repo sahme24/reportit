@@ -3,7 +3,7 @@ uvicorn>=0.30
 # Bare uvicorn ships no WebSocket protocol implementation, so /ws/scan 404s
 # with "No supported WebSocket library detected". Starlette's TestClient talks
 # ASGI directly and does NOT catch this -- it only shows up over a real socket.
-websockets>=12.0
+websockets>=17.4
 requests>=2.32
 anthropic>=0.116   # server-side refusal fallbacks (fallbacks=[...])
 pillow>=10.0
