@@ -22,7 +22,7 @@ function safeHttpUrl(url) {
 }
 
 async function loadRecentScans() {
-  const { recentScans = [] } = await chrome.storage.local.get("recentScans");
+  const { recentScans = [] } = await chrome.storage.session.get("recentScans");
   recentList.innerHTML = recentScans.length
     ? recentScans
         .slice(0, 4)
@@ -59,7 +59,7 @@ scanButton.addEventListener("click", () => {
           const loginHref = safeHttpUrl(res.loginUrl);
           resultBox.innerHTML = `
             <div class="badge suspicious">Sign in required</div>
-            <div>Sign in on CatPhish to scan messages.</div>
+            <div>${esc(res.error || "Sign in on CatPhish to scan messages.")}</div>
             <a class="auth-link" href="${esc(loginHref)}" target="_blank" rel="noopener noreferrer">Sign in to CatPhish &rarr;</a>
           `;
           return;

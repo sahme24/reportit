@@ -28,6 +28,7 @@ from .urlscan import defang_text
 # fraction of Opus's price. Override with REPORTIT_AI_MODEL; it must be a
 # current model that accepts `effort` (Haiku 4.5 does not).
 _MODEL = os.environ.get("REPORTIT_AI_MODEL", "claude-sonnet-5-5")
+_FAST_MODEL = os.environ.get("REPORTIT_AI_FAST_MODEL", "")
 
 # "high" gives the model room to weigh conflicting evidence (a real brand's
 # link inside a scam script, say) instead of going with the first signal.
@@ -43,6 +44,12 @@ _EFFORT = os.environ.get("REPORTIT_AI_EFFORT", "high")
 # would take claude-opus-4-8).
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 _FALLBACK_MODEL = os.environ.get("REPORTIT_AI_FALLBACK_MODEL", "claude-sonnet-5")
+
+
+def _skip_obvious_enabled() -> bool:
+    return os.environ.get("REPORTIT_AI_SKIP_OBVIOUS", "off").strip().lower() in (
+        "on", "1", "true", "yes"
+    )
 
 # Seconds to wait for the model. The SDK's own default is 10 minutes with
 # retries, which turns one slow response into a scan that looks frozen.
@@ -101,8 +108,10 @@ How to judge:
   sign of phishing: raise the score and say so.
 
 Risk score, 0 to 100:
-- 0-10: clearly legitimate. Authenticated sender, links land on the
-  brand's own established sites, an ordinary promo, receipt or notice.
+- 0-10: no phishing indicators detected in checked signals. Authenticated
+  sender, links land on the brand's own established sites, an ordinary
+  promo, receipt or notice. Never claim absolute certainty; remind the
+  reader to verify unexpected requests independently.
 - 11-19: probably fine, with a minor oddity worth mentioning.
 - 20-44: suspicious. Real red flags, but no proof of a scam.
 - 45-69: likely phishing.
@@ -324,6 +333,47 @@ def apply_opinion(heuristic_score: int, opinion: dict) -> dict:
     return {"score": score, "verdict": verdict, "confidence": confidence}
 
 
+def select_tier(case: dict) -> str:
+    """Choose 'fast' for unambiguous cases or 'deep' for ambiguous ones.
+
+    'fast' uses low effort without screenshots (and REPORTIT_AI_FAST_MODEL
+    if configured). Unambiguous clean emails need authenticated SPF+DMARC
+    and zero bad/warn/unverified signals; unambiguous malicious cases need
+    score >= 85 with >= 2 bad findings and no conflicting DMARC pass.
+    """
+    if type(case) is not dict:
+        return "deep"
+    score = int(case.get("score") or 0)
+    kind = case.get("kind", "email")
+    auth = case.get("auth") or {}
+    findings = case.get("findings") or []
+    sandbox = case.get("sandbox") or []
+
+    bad_count = sum(1 for f in findings
+                    if isinstance(f, dict) and str(f.get("severity", "")).lower() == "bad")
+    warn_count = sum(1 for f in findings
+                     if isinstance(f, dict) and str(f.get("severity", "")).lower() == "warn")
+    sandbox_flagged = any(
+        isinstance(s, dict)
+        and s.get("threat_level") in ("malicious", "suspicious", "unverified")
+        for s in sandbox
+    )
+    dmarc_pass = kind == "email" and auth.get("dmarc") == "pass"
+    spf_pass = kind == "email" and auth.get("spf") == "pass"
+
+    if (score <= 5 and spf_pass and dmarc_pass
+            and bad_count == 0 and warn_count == 0 and not sandbox_flagged):
+        return "fast"
+    if score >= 85 and bad_count >= 2 and not dmarc_pass:
+        return "fast"
+    return "deep"
+
+
+def should_skip_ai(case: dict) -> bool:
+    """True when REPORTIT_AI_SKIP_OBVIOUS is enabled and the case is unambiguous."""
+    return _skip_obvious_enabled() and select_tier(case) == "fast"
+
+
 def analyze_case(case: dict) -> dict:
     """Return the AI analyst's read of the case:
     {risk_score, confidence, summary, actions}.
@@ -332,22 +382,28 @@ def analyze_case(case: dict) -> dict:
     sandbox results (screenshots included) added by the caller. Raises on
     API errors; the web layer maps those to friendly responses.
     """
+    tier = select_tier(case)
     content = [{"type": "text",
                 "text": "Review this scan and give your risk score:\n\n" + case_brief(case)}]
-    content += _screenshot_blocks(case)
+    if tier == "deep":
+        content += _screenshot_blocks(case)
+
+    model = _FAST_MODEL if (tier == "fast" and _FAST_MODEL) else _MODEL
+    effort = "low" if tier == "fast" else _EFFORT
+    fallback = _MODEL if (tier == "fast" and _FAST_MODEL) else _FALLBACK_MODEL
 
     client = anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=0)
+    output_config: dict = {"format": {"type": "json_schema", "schema": _SCHEMA}}
+    if "haiku" not in model.lower():
+        output_config["effort"] = effort
     # No `thinking` parameter: current models think adaptively by default,
     # and effort is the control for how much.
     response = client.beta.messages.create(
-        model=_MODEL,
+        model=model,
         max_tokens=16000,
         betas=[_FALLBACK_BETA],
-        fallbacks=[{"model": _FALLBACK_MODEL}],
-        output_config={
-            "effort": _EFFORT,
-            "format": {"type": "json_schema", "schema": _SCHEMA},
-        },
+        fallbacks=[{"model": fallback}],
+        output_config=output_config,
         system=_SYSTEM,
         messages=[{"role": "user", "content": content}],
     )

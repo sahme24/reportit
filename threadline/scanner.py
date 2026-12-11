@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import ocr
 from .advice import advice_for
+from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings
 from .content import content_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
@@ -92,32 +93,9 @@ def _image_findings(email: ParsedEmail) -> tuple[list[Finding], list[UrlInfo]]:
     return findings, urls
 
 
-def _attachment_findings(attachments: list[dict]) -> list[Finding]:
-    if not attachments:
-        return [Finding(OK, "Attachment scan", "No attachments present.",
-                        category="attachment")]
-    risky_ext = (".exe", ".js", ".vbs", ".scr", ".bat", ".cmd", ".ps1", ".hta",
-                 ".iso", ".img", ".lnk", ".jar")
-    macro_ext = (".docm", ".xlsm", ".pptm")
-    findings = []
-    for att in attachments:
-        name = att["filename"].lower()
-        if name.endswith(risky_ext):
-            findings.append(Finding(BAD, "Executable attachment",
-                                    f"{att['filename']} ({att['size']} bytes, "
-                                    f"sha256 {att['sha256'][:16]}…) is a directly "
-                                    "executable file type.", weight=30,
-                                    category="attachment"))
-        elif name.endswith(macro_ext) or name.endswith(".zip"):
-            findings.append(Finding(WARN, "Risky attachment type",
-                                    f"{att['filename']} may carry macros or nested "
-                                    f"payloads (sha256 {att['sha256'][:16]}…).",
-                                    weight=12, category="attachment"))
-        else:
-            findings.append(Finding(INFO, "Attachment present",
-                                    f"{att['filename']} ({att['content_type']}, "
-                                    f"{att['size']} bytes).", category="attachment"))
-    return findings
+def _attachment_findings(attachments: list[dict],
+                         blobs: list[dict] | None = None) -> list[Finding]:
+    return analyze_attachments(attachments, blobs)
 
 
 def _verdict(score: int) -> tuple[str, str]:
@@ -228,12 +206,14 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     if on_progress:
         on_progress("reputation_check_started", {"url_count": len(urls)})
 
+    attachment_hashes = [a["sha256"] for a in email.attachments if a.get("sha256")][:5]
     findings = auth_findings(email)
     findings += lang_findings
     findings += image_findings
     findings += _url_findings(urls)
-    findings += _attachment_findings(email.attachments)
-    findings += reputation_findings(email.sender_ip, urls, offline=offline)
+    findings += analyze_attachments(email.attachments, email.attachment_blobs)
+    findings += reputation_findings(
+        email.sender_ip, urls, offline=offline, attachment_hashes=attachment_hashes)
     if enrich:
         findings += enrich(email, urls)
 

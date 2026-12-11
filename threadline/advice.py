@@ -20,8 +20,8 @@ def advice_for(kind: str, verdict: str, findings: list[Finding]) -> list[str]:
             "number is active." if sms else
             "Don't click any links, download attachments, or reply.")
         if "attachment" in bad_categories:
-            steps.append("Do not open the attachment. It's a directly "
-                         "executable file type.")
+            steps.append("Do not open the attachment — static analysis or "
+                         "threat intel flagged it as high risk.")
         steps.append(
             "Report it: forward the text to 7726 (SPAM), which is free in "
             "the US and Canada." if sms else
@@ -41,8 +41,9 @@ def advice_for(kind: str, verdict: str, findings: list[Finding]) -> list[str]:
             "forward it to 7726 (SPAM) and block the sender." if sms else
             "report it as phishing in your mail app and block the sender."))
     else:  # LIKELY CLEAN
-        steps.append("Nothing dangerous was found, but automated checks "
-                     "aren't a guarantee, so stay alert.")
+        steps.append("No phishing indicators were detected in the signals "
+                     "checked, but automated checks aren't a guarantee — "
+                     "still verify unexpected requests independently.")
         if any(f.category == "auth" and "forward" in f.title.lower()
                for f in findings):
             steps.append("The authentication failures here come from the "

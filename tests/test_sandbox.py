@@ -10,8 +10,8 @@ import time
 from threadline.models import BAD, INFO, OK, WARN, ChainNode, UrlInfo
 from threadline import ai
 from threadline.sandbox import (_bounded, acquire_within, chain_after_detonation,
-                                prioritize, run_with_budget, sandbox_finding,
-                                skipped_result)
+                                detect_bot_challenge, prioritize,
+                                run_with_budget, sandbox_finding, skipped_result)
 
 
 def make_url(name, flags):
@@ -553,3 +553,29 @@ def test_chain_rejects_bad_input():
     except ValueError:
         raised = True
     assert raised
+
+
+def test_detect_bot_challenge_and_unverified_chain():
+    assert "Cloudflare" in detect_bot_challenge("Just a moment...", "Checking your browser")
+    assert detect_bot_challenge("Verify you are human", "") != ""
+    assert detect_bot_challenge("Sign in - Example Bank", "Enter your email and password") == ""
+    assert detect_bot_challenge("Order Status - Shop", "Please wait just a moment while we load your receipt.") == ""
+
+    bot_page = page("blocked.example", level="unverified", cross_domain=True)
+    bot_page["bot_blocked"] = True
+    bot_page["bot_challenge_reason"] = "Cloudflare browser check"
+    chain = chain_after_detonation(email_chain(), [bot_page])
+    assert chain[4].sub == "bot-blocked"
+    assert chain[4].severity == INFO
+
+    # Preserve BAD link-heuristic judgment on the attack chain even behind Turnstile.
+    bad_chain = email_chain()
+    bad_chain[4] = ChainNode("Landing Page", "suspected phish", BAD)
+    preserved = chain_after_detonation(bad_chain, [bot_page])
+    assert preserved[4].sub == "suspected phish"
+    assert preserved[4].severity == BAD
+
+    finding = sandbox_finding(bot_page, "https://blocked.example/login")
+    assert finding is not None
+    assert finding.severity == INFO
+    assert "blocked inspection" in finding.title.lower()

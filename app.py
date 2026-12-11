@@ -12,8 +12,10 @@ GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -338,8 +340,35 @@ _SANDBOX_BUDGET_S = float(os.environ.get("REPORTIT_SANDBOX_BUDGET_S", "20"))
 _SANDBOX_MAX_SHOT_B64 = 550_000
 
 
+_ANON_DAILY_LIMIT = int(os.environ.get("REPORTIT_ANON_DAILY_LIMIT", "2"))
+_FEEDBACK_DAILY_LIMIT = 10
+
+
+_CASE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _trust_proxy() -> bool:
+    return os.environ.get("REPORTIT_TRUST_PROXY", "off").strip().lower() in (
+        "1", "true", "on", "yes"
+    )
+
+
+def _client_ip_hash(client_host: str | None, headers) -> str:
+    ip = ""
+    if _trust_proxy() and headers is not None:
+        real_ip = (headers.get("x-real-ip") or "").strip()
+        xff_raw = headers.get("x-forwarded-for") or ""
+        xff_parts = [p.strip() for p in xff_raw.split(",") if p.strip()]
+        ip = real_ip or (xff_parts[-1] if xff_parts else "")
+    if not ip:
+        ip = client_host or "unknown"
+    return hashlib.sha256(f"catphish-ip:{ip}".encode("utf-8")).hexdigest()[:32]
+
+
 @app.post("/api/scan")
-async def api_scan(req: ScanRequest, user: dict = Depends(require_user)) -> dict:
+async def api_scan(req: ScanRequest, request: Request,
+                   user: dict | None = Depends(current_user)) -> dict:
     if not req.raw.strip():
         raise HTTPException(status_code=400, detail="Paste a message first.")
     if len(req.raw) > _MAX_RAW_CHARS:
@@ -349,22 +378,42 @@ async def api_scan(req: ScanRequest, user: dict = Depends(require_user)) -> dict
                    "Paste the headers plus the visible body, not an "
                    "entire mailbox export.")
 
-    # Every online scan runs the full toolset plus the AI analysis as one
-    # unit, so the daily quota gates the scan itself, not a separate "AI
-    # opinion" add-on. Offline mode (no network/AI at all) stays unmetered.
-    ai_enabled = ai.is_configured() and not req.offline
+    is_anon = user is None
+    ip_hash = _client_ip_hash(
+        request.client.host if request.client else None, request.headers
+    ) if is_anon else ""
+
     used = 0
-    if ai_enabled:
-        used, refresh_at = db.ai_usage(user["id"])
-        if used >= _AI_DAILY_LIMIT:
-            # Frontend renders refresh_at in the user's local time,
-            # Claude/ChatGPT-style ("more scans at 3:45 PM").
+    anon_left = 0
+    if is_anon:
+        allowed, anon_left, refresh_at = db.consume_anon_quota(ip_hash, _ANON_DAILY_LIMIT)
+        if not allowed:
             raise HTTPException(
                 status_code=429,
-                detail={"message": f"You've used your {_AI_DAILY_LIMIT} free "
-                                   "scans for today. Each one frees up 24 "
-                                   "hours after it ran.",
-                        "refresh_at": refresh_at})
+                detail={
+                    "message": f"You've used your {_ANON_DAILY_LIMIT} free guest "
+                               "scans for today. Sign in free with Google for "
+                               "AI analysis, link detonation, and scan history.",
+                    "needs_auth": True,
+                    "refresh_at": refresh_at,
+                })
+        ai_enabled = False
+    else:
+        # Every online scan runs the full toolset plus the AI analysis as one
+        # unit, so the daily quota gates the scan itself, not a separate "AI
+        # opinion" add-on. Offline mode (no network/AI at all) stays unmetered.
+        ai_enabled = ai.is_configured() and not req.offline
+        if ai_enabled:
+            used, refresh_at = db.ai_usage(user["id"])
+            if used >= _AI_DAILY_LIMIT:
+                # Frontend renders refresh_at in the user's local time,
+                # Claude/ChatGPT-style ("more scans at 3:45 PM").
+                raise HTTPException(
+                    status_code=429,
+                    detail={"message": f"You've used your {_AI_DAILY_LIMIT} free "
+                                       "scans for today. Each one frees up 24 "
+                                       "hours after it ran.",
+                            "refresh_at": refresh_at})
 
     # Off the event loop: scan() is synchronous and does blocking network I/O,
     # so running it inline would stall every other request on this worker.
@@ -376,14 +425,12 @@ async def api_scan(req: ScanRequest, user: dict = Depends(require_user)) -> dict
         case = await asyncio.to_thread(
             scan, req.raw, offline=req.offline, enrich=_email_enrichment)
 
-    # Links get detonated here too, not only on the streaming endpoint.
-    # Anything gated on the WebSocket is unreachable to clients that can't
-    # upgrade -- which was every user back when Firebase Hosting fronted
-    # this -- so the sandbox must never depend on the transport.
-    sandbox_results = await _detonate_case(case, req.offline)
+    # Links get detonated for signed-in users (anonymous tier stays deterministic
+    # with zero browser RAM / LLM burn).
+    sandbox_results = [] if is_anon else await _detonate_case(case, req.offline)
 
     result = await asyncio.to_thread(
-        _finalize_case, case, user, ai_enabled, used, sandbox_results)
+        _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left)
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
                              for r in sandbox_results]
@@ -396,22 +443,26 @@ async def api_scan(req: ScanRequest, user: dict = Depends(require_user)) -> dict
     return result
 
 
-def _finalize_case(case, user: dict, ai_enabled: bool, used: int,
-                   sandbox_results=None) -> dict:
+def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
+                   sandbox_results=None, anon_left: int = 0) -> dict:
     """AI pass, report, quota accounting, persistence -> the response dict.
 
     Shared by the POST endpoint and the WebSocket one so the two can't drift
     into producing different results for the same message.
     """
     opinion = None
-    if ai_enabled:
-        db.record_ai_use(user["id"])
+    ai_skipped = False
+    if user is not None and ai_enabled:
         evidence = case.to_dict()
         # What the sandbox saw (landing page, title, screenshot) is the
         # strongest evidence there is, so the AI gets it too, not only the
         # one-line finding it was boiled down to.
         evidence["sandbox"] = sandbox_results or []
-        opinion = _ai_opinion(evidence)
+        if ai.should_skip_ai(evidence):
+            ai_skipped = True
+        else:
+            db.record_ai_use(user["id"])
+            opinion = _ai_opinion(evidence)
         if opinion:
             # The AI's score becomes THE score, and the verdict comes from
             # it, so there's only ever one result on screen. Recompute the
@@ -425,6 +476,14 @@ def _finalize_case(case, user: dict, ai_enabled: bool, used: int,
     result = case.to_dict()
     result["report_markdown"] = markdown_report(
         case, reporter=user, ai_summary=opinion["summary"] if opinion else None)
+    if user is None:
+        result["tier"] = "anonymous"
+        result["anon_scans_left"] = anon_left
+        return result
+
+    result["tier"] = "signed_in"
+    if ai_skipped:
+        result["ai_skipped"] = True
     if opinion:
         result["ai_opinion"] = {"summary": opinion["summary"],
                                 "actions": opinion["actions"]}
@@ -560,15 +619,11 @@ async def ws_scan(websocket: WebSocket,
                   session_cookie: str = Cookie(default="", alias=_COOKIE)):
     """Streaming version of /api/scan.
 
-    Same inputs, same final result -- the difference is that the stages
-    report as they finish instead of the caller waiting on one long POST,
-    and that links get detonated in a sandbox when Playwright is installed.
+    Same inputs, same final result -- supports both signed-in accounts
+    (full AI + sandbox + history) and unauthenticated guest scans
+    (deterministic checks + threat intel, rate-limited per IP).
     """
     user = db.user_for_session(session_cookie)
-    if not user:
-        # Policy violation close code; the browser sees it as a clean close.
-        await websocket.close(code=1008)
-        return
     await websocket.accept()
 
     async def send(kind: str, **payload) -> bool:
@@ -617,18 +672,39 @@ async def ws_scan(websocket: WebSocket,
         await websocket.close()
         return
 
-    ai_enabled = ai.is_configured() and not offline
+    is_anon = user is None
+    ip_hash = _client_ip_hash(
+        websocket.client.host if websocket.client else None, websocket.headers
+    ) if is_anon else ""
+
     used = 0
-    if ai_enabled:
-        used, refresh_at = db.ai_usage(user["id"])
-        if used >= _AI_DAILY_LIMIT:
-            await send("error",
-                       message=f"You've used your {_AI_DAILY_LIMIT} free scans "
-                               "for today. Each one frees up 24 hours after it "
-                               "ran.",
-                       refresh_at=refresh_at)
+    anon_left = 0
+    if is_anon:
+        allowed, anon_left, refresh_at = db.consume_anon_quota(ip_hash, _ANON_DAILY_LIMIT)
+        if not allowed:
+            await send(
+                "error",
+                message=f"You've used your {_ANON_DAILY_LIMIT} free guest scans "
+                        "for today. Sign in free with Google for AI analysis, "
+                        "link detonation, and scan history.",
+                needs_auth=True,
+                refresh_at=refresh_at,
+            )
             await websocket.close()
             return
+        ai_enabled = False
+    else:
+        ai_enabled = ai.is_configured() and not offline
+        if ai_enabled:
+            used, refresh_at = db.ai_usage(user["id"])
+            if used >= _AI_DAILY_LIMIT:
+                await send("error",
+                           message=f"You've used your {_AI_DAILY_LIMIT} free scans "
+                                   "for today. Each one frees up 24 hours after it "
+                                   "ran.",
+                           refresh_at=refresh_at)
+                await websocket.close()
+                return
 
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
@@ -699,16 +775,25 @@ async def ws_scan(websocket: WebSocket,
             "error": res.get("error", ""),
             "screenshot": shot})
 
-    sandbox_results = await _detonate_case(case, offline, on_result=_emit_shot)
+    sandbox_results = [] if is_anon else await _detonate_case(case, offline, on_result=_emit_shot)
     if sandbox_results is _ABORTED:
         return
 
-    if not await send("ai_started", data={"enabled": ai_enabled}):
+    will_skip_ai = False
+    if not is_anon and ai_enabled:
+        evidence_check = case.to_dict()
+        evidence_check["sandbox"] = sandbox_results or []
+        will_skip_ai = ai.should_skip_ai(evidence_check)
+
+    if not await send("ai_started", data={
+            "enabled": ai_enabled and not will_skip_ai,
+            "tier": "anonymous" if is_anon else "signed_in",
+            "skipped": will_skip_ai}):
         return
 
     try:
         result = await asyncio.to_thread(
-            _finalize_case, case, user, ai_enabled, used, sandbox_results)
+            _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left)
     except Exception as e:
         logger.exception("finalize failed")
         await send("error", message=f"Scan failed: {type(e).__name__}")
@@ -772,8 +857,43 @@ def api_config() -> dict:
     """What optional integrations are configured on this instance."""
     return {"google": _google_configured(), "ai": ai.is_configured(),
             "ai_daily_limit": _AI_DAILY_LIMIT,
+            "anon_daily_limit": _ANON_DAILY_LIMIT,
             "deep": agent.is_configured(),
             "deep_daily_limit": _DEEP_DAILY_LIMIT}
+
+
+class FeedbackRequest(BaseModel):
+    case_id: str
+    verdict: str
+    kind: Literal["email", "sms"] = "email"
+    rating: Literal["accurate", "wrong"]
+    note: str = ""
+
+
+@app.post("/api/feedback")
+def api_feedback(req: FeedbackRequest, request: Request,
+                 user: dict | None = Depends(current_user)) -> dict:
+    """Collect structured verdict accuracy feedback without storing bodies."""
+    case_id = req.case_id.strip()
+    verdict = req.verdict.strip().upper()
+    if not _CASE_ID_RE.match(case_id):
+        raise HTTPException(status_code=400, detail="Invalid case_id.")
+    if verdict not in ("MALICIOUS", "SUSPICIOUS", "LIKELY CLEAN"):
+        raise HTTPException(status_code=400, detail="Invalid verdict.")
+    note = _CTRL_CHARS_RE.sub("", req.note).strip()
+    if len(note) > 500:
+        raise HTTPException(status_code=400, detail="Note must be 500 characters or fewer.")
+
+    ip_hash = _client_ip_hash(
+        request.client.host if request.client else None, request.headers)
+    tier = "signed_in" if user is not None else "anonymous"
+    if not db.record_feedback_if_allowed(
+            case_id, verdict, req.kind, req.rating, note, tier, ip_hash,
+            _FEEDBACK_DAILY_LIMIT):
+        raise HTTPException(
+            status_code=429,
+            detail="Feedback limit reached for today. Thanks for helping improve CatPhish.")
+    return {"ok": True}
 
 
 class ExplainRequest(BaseModel):

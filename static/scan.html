@@ -292,6 +292,10 @@
         <button class="btn primary" id="analyze">Scan Email →</button>
       </div>
       <div class="form-error" id="error"></div>
+      <div id="guestNotice" class="hidden" style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;">
+        Guest mode runs deterministic header, link, attachment, and 10-language checks without saving message history.
+        <a href="/login?next=/scan" style="color:var(--primary);font-weight:500;">Sign in free with Google</a> for AI explanations, sandbox link detonation, and case history.
+      </div>
     </div>
   </div>
 
@@ -371,6 +375,36 @@
 
   <!-- results -->
   <div id="results" class="hidden">
+    <div class="panel hidden" id="guestUpgradePanel" style="margin-bottom:20px;">
+      <div class="panel-body" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 18px;">
+        <div style="font-size:13.5px;color:var(--dim);line-height:1.5;flex:1;min-width:220px;">
+          <b style="color:var(--ink);">Guest scan complete.</b>
+          <span id="guestUpgradeMeta">Want AI verdict reasoning, live sandbox link screenshots, and saved case history?</span>
+        </div>
+        <a class="btn primary" href="/login?next=/scan">Sign in free with Google →</a>
+      </div>
+    </div>
+
+    <div class="panel" id="feedbackBar" style="margin-bottom:20px;">
+      <div class="panel-body" style="padding:14px 18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <span style="font-size:13.5px;color:var(--ink);font-weight:500;">Did CatPhish get this right?</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;" id="feedbackButtons">
+            <button type="button" class="btn ghost" id="fbGood">Looks right</button>
+            <button type="button" class="btn ghost" id="fbWrong">Wrong verdict? Report it</button>
+          </div>
+        </div>
+        <div id="feedbackNoteWrap" class="hidden" style="margin-top:12px;display:none;flex-direction:column;gap:8px;">
+          <textarea id="feedbackNote" rows="2" maxlength="500" placeholder="Optional: what did it miss or misflag? (Avoid pasting passwords or private secrets.)" style="min-height:64px;"></textarea>
+          <div style="display:flex;align-items:center;gap:10px;justify-content:flex-end;">
+            <button type="button" class="btn ghost" id="fbCancel">Cancel</button>
+            <button type="button" class="btn primary" id="fbSend">Send feedback</button>
+          </div>
+        </div>
+        <div id="feedbackMsg" style="font-size:12.5px;color:var(--dim);margin-top:6px;"></div>
+      </div>
+    </div>
+
     <div class="grid">
       <div class="panel">
         <div class="panel-head"><span class="panel-title">Raw Source</span></div>
@@ -633,9 +667,21 @@ function setKind(k){
   $("error").textContent = "";
 }
 
-CatPhish.topbar("/scan").then(user => {
-  if (!user) location.href = "/login?next=/scan";
-});
+let currentUser = undefined;
+
+function setScanError(message, needsAuth = false) {
+  const errEl = $("error");
+  errEl.textContent = message || "";
+  if (needsAuth) {
+    errEl.appendChild(document.createTextNode(" "));
+    const a = document.createElement("a");
+    a.href = "/login?next=/scan";
+    a.textContent = "Sign in free with Google →";
+    a.style.color = "var(--primary)";
+    a.style.fontWeight = "600";
+    errEl.appendChild(a);
+  }
+}
 
 /* "3:45 PM" today, "3:45 PM tomorrow" if it lands on another day. */
 function fmtTime(iso){
@@ -645,32 +691,40 @@ function fmtTime(iso){
   return d.toDateString() === new Date().toDateString() ? t : `${t} tomorrow`;
 }
 
-let aiEnabled = false, aiLimit = 3;
+let aiEnabled = false, aiLimit = 3, anonLimit = 2;
 let deepEnabled = false, deepLimit = 2, deepUsesLeft = null;
-fetch("/api/config").then(r => r.json()).then(async cfg => {
-  aiEnabled = cfg.ai;
+
+Promise.all([
+  CatPhish.topbar("/scan"),
+  fetch("/api/config").then(r => r.json()).catch(() => ({})),
+]).then(async ([user, cfg]) => {
+  currentUser = user;
+  aiEnabled = Boolean(cfg.ai);
   aiLimit = cfg.ai_daily_limit || 3;
-  deepEnabled = cfg.deep;
+  anonLimit = cfg.anon_daily_limit || 2;
+  deepEnabled = Boolean(cfg.deep);
   deepLimit = cfg.deep_daily_limit || 2;
-  if (deepEnabled) {
+
+  if (!currentUser) {
+    $("guestNotice").classList.remove("hidden");
+    $("preQuota").textContent = `GUEST MODE · ${anonLimit} FREE INSTANT SCANS/DAY`;
+    $("preQuota").title = "Sign in free for AI analysis, sandbox screenshots, and case history";
+    $("preQuota").classList.remove("hidden");
+    return;
+  }
+
+  $("guestNotice").classList.add("hidden");
+  if (deepEnabled || aiEnabled) {
     try {
       const s = await (await fetch("/api/my/stats")).json();
       if (typeof s.deep_uses_left === "number") deepUsesLeft = s.deep_uses_left;
+      if (aiEnabled && typeof s.ai_uses_left === "number") {
+        $("preQuota").textContent = `${s.ai_uses_left} OF ${aiLimit} SCANS LEFT TODAY`;
+        if (s.ai_refresh_at) $("preQuota").title = `Next slot frees ${fmtTime(s.ai_refresh_at)}`;
+        $("preQuota").classList.remove("hidden");
+      }
     } catch {}
   }
-  if (!aiEnabled) return;
-  // Show the remaining count before scanning too, since a scan can now
-  // actually be refused once the daily quota is spent. Claude/ChatGPT-
-  // style: the exact next-refresh time rides along as a tooltip so it's
-  // there the moment it matters, not just after the count hits zero.
-  try {
-    const s = await (await fetch("/api/my/stats")).json();
-    if (typeof s.ai_uses_left === "number") {
-      $("preQuota").textContent = `${s.ai_uses_left} OF ${aiLimit} SCANS LEFT TODAY`;
-      if (s.ai_refresh_at) $("preQuota").title = `Next slot frees ${fmtTime(s.ai_refresh_at)}`;
-      $("preQuota").classList.remove("hidden");
-    }
-  } catch {}
 });
 
 async function loadSample(name){
@@ -712,10 +766,11 @@ let sandboxCards = [];
    to be counted as opened, so a link that never loaded was reported as
    "1 opened, none flagged" right above its "couldn't be opened" card. */
 function linkCounts(items){
-  const counts = { opened: 0, failed: 0, skipped: 0 };
+  const counts = { opened: 0, unverified: 0, failed: 0, skipped: 0 };
   items.forEach(item => {
     if (item.error === "skipped") counts.skipped++;
     else if (item.error) counts.failed++;
+    else if (item.threat_level === "unverified") counts.unverified++;
     else counts.opened++;
   });
   return counts;
@@ -726,6 +781,7 @@ function linkCounts(items){
 function sandboxNote(counts){
   const parts = [];
   if (counts.opened) parts.push(counts.opened + " opened");
+  if (counts.unverified) parts.push(counts.unverified + " bot-blocked");
   if (counts.failed) parts.push(counts.failed + " couldn't load");
   if (counts.skipped) parts.push(counts.skipped + " not opened");
   return parts.length ? parts.join(", ") : "no links opened";
@@ -745,7 +801,7 @@ function resetProgress(){
    and why it scored the way it did. */
 function buildShot(d){
   const sev = d.threat_level === "malicious" ? "bad"
-            : d.threat_level === "suspicious" ? "warn" : "";
+            : (d.threat_level === "suspicious" || d.threat_level === "unverified") ? "warn" : "";
   const card = document.createElement("div");
   card.className = "shot" + (sev ? " " + sev : "");
 
@@ -791,13 +847,14 @@ function renderSandboxPanel(){
     return;
   }
   sandboxCards.forEach(d => host.appendChild(buildShot(d)));
-  const flagged = sandboxCards.filter(d => d.threat_level && d.threat_level !== "none").length;
-  // "None flagged" only means something about links that actually loaded,
-  // so it is said only when at least one did.
+  const flagged = sandboxCards.filter(d => d.threat_level === "malicious" || d.threat_level === "suspicious").length;
+  // "None flagged" only means something about links that actually loaded
+  // without an anti-bot challenge blocking inspection.
   const counts = linkCounts(sandboxCards);
   let label = sandboxNote(counts).toUpperCase();
   if (flagged) label = `${flagged} OF ${sandboxCards.length} FLAGGED`;
-  else if (counts.opened) label += " · NONE FLAGGED";
+  else if (counts.opened && !counts.unverified) label += " · NONE FLAGGED";
+  else if (counts.unverified) label += " · UNVERIFIED";
   $("sandboxCount").textContent = label;
   $("sandboxPanel").style.display = "";
 }
@@ -889,30 +946,42 @@ function runScan(payload){
 
         case "ai_started":
           // No sandbox events at all means the server has no browser
-          // installed, so say that instead of leaving the row spinning.
+          // installed or the scan ran in guest mode.
           if (!stepEl("sandbox").classList.contains("done") &&
               !stepEl("sandbox").classList.contains("skip")) {
             const any = sandboxCards.length > 0;
+            const sandboxSkipMsg = d.tier === "anonymous" ? "sign in for sandbox" : "not available";
             setStep("sandbox", any ? "done" : "skip",
-                    any ? sandboxNote(linkCounts(sandboxCards)) : "not available");
+                    any ? sandboxNote(linkCounts(sandboxCards)) : sandboxSkipMsg);
           }
           setStep("rep", "done");
+          const aiSkipMsg = d.tier === "anonymous"
+            ? "guest deterministic mode"
+            : (d.skipped ? "clear deterministic verdict" : "AI not configured");
           setStep("ai", d.enabled ? "run" : "skip",
-                  d.enabled ? "" : "AI not configured");
+                  d.enabled ? "" : aiSkipMsg);
           break;
 
-        case "scan_complete":
+        case "scan_complete": {
           sawResult = true;
-          setStep("ai", "done");
+          const aiDoneSkip = d.tier === "anonymous" || Boolean(d.ai_skipped);
+          const aiDoneMsg = d.tier === "anonymous"
+            ? "guest deterministic mode"
+            : (d.ai_skipped ? "clear deterministic verdict" : "");
+          setStep("ai", aiDoneSkip ? "skip" : "done", aiDoneMsg);
           finish(resolve, d);
           break;
+        }
 
-        case "error":
-          finish(reject, new Error(
-            d.refresh_at !== undefined || msg.refresh_at !== undefined
+        case "error": {
+          const err = new Error(
+            (d.refresh_at !== undefined || msg.refresh_at !== undefined) && !(msg.needs_auth || d.needs_auth)
               ? quotaMessage(msg.refresh_at ?? d.refresh_at)
-              : (msg.message || "The scan failed.")));
+              : (msg.message || "The scan failed."));
+          err.needsAuth = Boolean(msg.needs_auth || d.needs_auth);
+          finish(reject, err);
           break;
+        }
       }
     };
 
@@ -921,10 +990,8 @@ function runScan(payload){
     // not that the scan failed -- the caller retries over plain HTTP.
     ws.onerror = () => finish(reject, transportError());
 
-    ws.onclose = (e) => {
+    ws.onclose = () => {
       if (sawResult) return;
-      // 1008 is the policy-violation code the server uses for "not signed in".
-      if (e.code === 1008) { location.href = "/login?next=/scan"; return; }
       finish(reject, transportError());
     };
   });
@@ -945,15 +1012,34 @@ async function runScanOverHttp(payload, interrupted){
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify(payload),
   });
-  if (r.status === 401) { location.href = "/login?next=/scan"; return null; }
-  const data = await r.json();
+  let data = {};
+  try {
+    data = await r.json();
+  } catch {
+    data = {};
+  }
+  if (r.status === 401) {
+    const err = new Error("Sign in to scan this message.");
+    err.needsAuth = true;
+    throw err;
+  }
+  if (r.status === 429 && data.detail && data.detail.needs_auth) {
+    const err = new Error(data.detail.message || "Guest scan limit reached.");
+    err.needsAuth = true;
+    throw err;
+  }
   if (r.status === 429 && data.detail && data.detail.refresh_at !== undefined)
     throw new Error(quotaMessage(data.detail.refresh_at));
   if (!r.ok)
     throw new Error((data.detail && data.detail.message)
-                    || data.detail || r.statusText);
+                    || data.detail || r.statusText || `HTTP ${r.status}`);
 
-  ["parse", "urls", "rep", "ai"].forEach(s => setStep(s, "done"));
+  ["parse", "urls", "rep"].forEach(s => setStep(s, "done"));
+  const aiSkip = data.tier === "anonymous" || Boolean(data.ai_skipped);
+  const aiMsg = data.tier === "anonymous"
+    ? "guest deterministic mode"
+    : (data.ai_skipped ? "clear deterministic verdict" : "");
+  setStep("ai", aiSkip ? "skip" : "done", aiMsg);
   // Links are still detonated on this path -- only the per-link progress is
   // missing, so the results arrive in one go at the end.
   const shots = data.sandbox_screenshots || [];
@@ -967,7 +1053,7 @@ async function runScanOverHttp(payload, interrupted){
       error: s.error, screenshot: byHost[s.landed_on] || null,
     }));
   } else {
-    setStep("sandbox", "skip", "no links opened");
+    setStep("sandbox", "skip", data.tier === "anonymous" ? "sign in for sandbox" : "no links opened");
   }
   return data;
 }
@@ -1023,11 +1109,15 @@ $("analyze").onclick = async () => {
       $("preQuota").textContent =
         `${currentCase.uses_left} OF ${aiLimit} SCANS LEFT TODAY`;
       $("preQuota").classList.remove("hidden");
+    } else if (typeof currentCase.anon_scans_left === "number") {
+      $("preQuota").textContent =
+        `GUEST MODE · ${currentCase.anon_scans_left} OF ${anonLimit} SCANS LEFT TODAY`;
+      $("preQuota").classList.remove("hidden");
     }
   } catch (e) {
     $("progressPanel").classList.add("hidden");
     $("intake").classList.remove("hidden");
-    $("error").textContent = e.message;
+    setScanError(e.message, Boolean(e.needsAuth));
   } finally {
     clearInterval(ticker);
     $("slowHint").classList.add("hidden");
@@ -1068,26 +1158,100 @@ function highlightPreview(text, highlights){
              .replaceAll("\u0002", "</mark>");
 }
 
+function resetFeedback() {
+  $("feedbackButtons").style.display = "flex";
+  $("fbGood").disabled = false;
+  $("fbWrong").disabled = false;
+  $("fbSend").disabled = false;
+  $("feedbackNote").value = "";
+  $("feedbackNoteWrap").style.display = "none";
+  $("feedbackNoteWrap").classList.add("hidden");
+  $("feedbackMsg").textContent = "";
+  $("feedbackMsg").style.color = "var(--dim)";
+}
+
+async function submitFeedback(rating, note = "") {
+  if (!currentCase) return;
+  const targetCaseId = currentCase.case_id;
+  $("fbGood").disabled = true;
+  $("fbWrong").disabled = true;
+  $("fbSend").disabled = true;
+  try {
+    const r = await fetch("/api/feedback", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        case_id: targetCaseId,
+        verdict: currentCase.verdict,
+        kind: currentCase.kind || "email",
+        rating,
+        note,
+      }),
+    });
+    let data = {};
+    try { data = await r.json(); } catch { data = {}; }
+    if (!currentCase || currentCase.case_id !== targetCaseId) return;
+    if (!r.ok) {
+      throw new Error((data.detail && data.detail.message) || data.detail || "Could not send feedback.");
+    }
+    $("feedbackButtons").style.display = "none";
+    $("feedbackNoteWrap").style.display = "none";
+    $("feedbackNoteWrap").classList.add("hidden");
+    $("feedbackMsg").style.color = "var(--teal)";
+    $("feedbackMsg").textContent = "Thanks — feedback logged to help tune detection.";
+  } catch (e) {
+    if (!currentCase || currentCase.case_id !== targetCaseId) return;
+    $("fbGood").disabled = false;
+    $("fbWrong").disabled = false;
+    $("fbSend").disabled = false;
+    $("feedbackMsg").style.color = "var(--red)";
+    $("feedbackMsg").textContent = e.message;
+  }
+}
+
+$("fbGood").onclick = () => submitFeedback("accurate");
+$("fbWrong").onclick = () => {
+  $("feedbackNoteWrap").classList.remove("hidden");
+  $("feedbackNoteWrap").style.display = "flex";
+  $("feedbackNote").focus();
+};
+$("fbCancel").onclick = () => {
+  $("feedbackNoteWrap").style.display = "none";
+  $("feedbackNoteWrap").classList.add("hidden");
+};
+$("fbSend").onclick = () => submitFeedback("wrong", $("feedbackNote").value);
+
 function render(c){
   $("intake").classList.add("hidden");
   $("results").classList.remove("hidden");
   $("caseId").textContent = `CASE #${c.case_id}`;
+  resetFeedback();
 
-  // Offline means nothing leaves this server. The panel's "it didn't come
-  // through, retry" text was wrong for those scans, and its retry button
-  // would have sent the message to the AI, breaking that promise.
-  $("aiPanel").style.display = (aiEnabled && !c.offline) ? "" : "none";
+  const isGuest = c.tier === "anonymous";
+  $("guestUpgradePanel").classList.toggle("hidden", !isGuest);
+  if (isGuest && typeof c.anon_scans_left === "number") {
+    $("guestUpgradeMeta").textContent =
+      `(${c.anon_scans_left} free guest scan${c.anon_scans_left === 1 ? "" : "s"} left today.) `
+      + "Want AI verdict reasoning, live sandbox screenshots, and saved case history?";
+  }
+
+  // Offline, guest mode, or clear deterministic skip: never show authenticated AI retry.
+  $("aiPanel").style.display = (!isGuest && aiEnabled && !c.offline && !c.ai_skipped) ? "" : "none";
   $("aiIntro").style.display = "flex";
   $("aiSummary").style.display = "none";
   $("aiError").textContent = "";
   $("aiBtn").disabled = false;
   $("aiBtn").textContent = "Retry AI analysis →";
-  if (c.ai_opinion) {
+  if (!isGuest && c.ai_opinion) {
     // The AI analysis ran as part of this scan and its verdict is already
     // what c.verdict/c.confidence hold below, not a second result.
     showAiOpinion(c.ai_opinion, c.uses_left);
   }
-  renderDeepPanel(c);
+  if (isGuest) {
+    $("deepPanel").style.display = "none";
+  } else {
+    renderDeepPanel(c);
+  }
 
   const sev = updateVerdictBadge(c.verdict, c.confidence, c.score);
   $("scoreLabel").textContent = `RISK ${c.score}/100`;
@@ -1356,11 +1520,16 @@ function download(content, filename, type){
 }
 $("exportBtn").onclick = () => currentCase &&
   download(currentCase.report_markdown, `catphish-case-${currentCase.case_id}.md`, "text/markdown");
-$("exportJson").onclick = () => currentCase &&
-  download(JSON.stringify(currentCase, null, 2), `catphish-case-${currentCase.case_id}.json`, "application/json");
+$("exportJson").onclick = () => {
+  if (!currentCase) return;
+  const exported = Object.assign({}, currentCase);
+  delete exported.sandbox_screenshots;
+  download(JSON.stringify(exported, null, 2), `catphish-case-${currentCase.case_id}.json`, "application/json");
+};
 
 $("newCase").onclick = () => {
   currentCase = null;
+  resetFeedback();
   $("results").classList.add("hidden");
   $("intake").classList.remove("hidden");
   $("verdict").className = "stamp hidden";

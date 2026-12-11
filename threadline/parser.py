@@ -32,6 +32,7 @@ class ParsedEmail:
     forwarded: bool = False          # Resent-*/X-Forwarded-* headers present
     auth_earlier_pass: bool = False  # an earlier hop saw SPF+DKIM pass
     attachments: list[dict] = field(default_factory=list)
+    attachment_blobs: list[dict] = field(default_factory=list)
     images: list[dict] = field(default_factory=list)  # {filename, data} for OCR
     raw: bytes = b""
 
@@ -141,20 +142,34 @@ def _bodies(msg: EmailMessage) -> tuple[str, str]:
     return text, html
 
 
-def _attachments(msg: EmailMessage) -> list[dict]:
-    out = []
+_MAX_ATTACHMENT_BLOBS = 10
+_MAX_ATTACHMENT_BYTES = 10_000_000
+
+
+def _extract_attachments(msg: EmailMessage) -> tuple[list[dict], list[dict]]:
+    meta: list[dict] = []
+    blobs: list[dict] = []
     for part in msg.walk():
         filename = part.get_filename()
         if not filename:
             continue
         payload = part.get_payload(decode=True) or b""
-        out.append({
+        digest = hashlib.sha256(payload).hexdigest()
+        entry = {
             "filename": filename,
             "content_type": part.get_content_type(),
             "size": len(payload),
-            "sha256": hashlib.sha256(payload).hexdigest(),
-        })
-    return out
+            "sha256": digest,
+        }
+        meta.append(entry)
+        if len(blobs) < _MAX_ATTACHMENT_BLOBS and len(payload) <= _MAX_ATTACHMENT_BYTES:
+            blobs.append({**entry, "data": payload})
+    return meta, blobs
+
+
+def _attachments(msg: EmailMessage) -> list[dict]:
+    meta, _ = _extract_attachments(msg)
+    return meta
 
 
 def _images(msg: EmailMessage) -> list[dict]:
@@ -181,6 +196,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     _, return_path = parseaddr(str(msg.get("Return-Path", "")))
     auth = _auth_results(msg)
     text, html = _bodies(msg)
+    att_meta, att_blobs = _extract_attachments(msg)
 
     return ParsedEmail(
         from_display=from_display,
@@ -200,7 +216,8 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         body_html=html,
         forwarded=_is_forwarded(msg),
         auth_earlier_pass=_earlier_hop_pass(msg),
-        attachments=_attachments(msg),
+        attachments=att_meta,
+        attachment_blobs=att_blobs,
         images=_images(msg),
         raw=raw,
     )

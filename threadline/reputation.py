@@ -1,10 +1,10 @@
 """Reputation lookups against public threat-intel sources.
 
 Keyless sources (RDAP domain age) always run unless --offline.
-Keyed sources (VirusTotal, AbuseIPDB, URLhaus) run only when the matching
-environment variable is set:
+Keyed sources (VirusTotal, AbuseIPDB, URLhaus, Hybrid Analysis) run only
+when the matching environment variable is set:
 
-    VT_API_KEY, ABUSEIPDB_API_KEY, URLHAUS_API_KEY
+    VT_API_KEY, ABUSEIPDB_API_KEY, URLHAUS_API_KEY, HYBRID_ANALYSIS_API_KEY
 
 Keys can also live in a .env file in the working directory.
 Every lookup fails soft, so a dead API never breaks a scan; a lookup
@@ -25,7 +25,10 @@ from .models import BAD, INFO, OK, WARN, Finding
 from .urlscan import UrlInfo
 
 TIMEOUT = 8
-_UA = {"User-Agent": "Threadline/0.1 (phishing investigation tool)"}
+_UA = {
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+}
 
 
 def load_dotenv(path: str | Path = ".env") -> None:
@@ -187,6 +190,61 @@ def _urlhaus(url: str, key: str) -> Finding | None:
         return lookup_failed("URLhaus", type(exc).__name__)
 
 
+def _hybrid_analysis_hash(sha256: str, key: str) -> Finding | None:
+    """Query Hybrid Analysis by attachment SHA-256 hash."""
+    try:
+        r = requests.get(
+            "https://www.hybrid-analysis.com/api/v2/search/hash",
+            params={"hash": sha256},
+            headers={
+                "api-key": key,
+                "User-Agent": "Falcon Sandbox",
+                "Accept": "application/json",
+            },
+            timeout=TIMEOUT,
+        )
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            return lookup_failed("Hybrid Analysis", r.status_code)
+        data = r.json()
+        reports = data if isinstance(data, list) else (
+            data.get("reports") or [] if isinstance(data, dict) else []
+        )
+        dict_reports = [rep for rep in reports if isinstance(rep, dict)]
+        if not dict_reports:
+            return None
+
+        verdicts = {str(rep.get("verdict", "")).lower() for rep in dict_reports}
+        scores = [
+            int(rep.get("threat_score"))
+            for rep in dict_reports
+            if isinstance(rep.get("threat_score"), (int, float))
+        ]
+        max_score = max(scores) if scores else 0
+        short = sha256[:16]
+
+        if "malicious" in verdicts or max_score >= 70:
+            return Finding(
+                BAD, "Hybrid Analysis malware detection",
+                f"Attachment hash {short}… flagged malicious on Hybrid Analysis (threat score {max_score}/100).",
+                weight=35, category="attachment",
+            )
+        if "suspicious" in verdicts or max_score >= 30:
+            return Finding(
+                WARN, "Hybrid Analysis suspicious file",
+                f"Attachment hash {short}… flagged suspicious on Hybrid Analysis (threat score {max_score}/100).",
+                weight=15, category="attachment",
+            )
+        return Finding(
+            OK, "Hybrid Analysis clean",
+            f"Attachment hash {short}… reviewed on Hybrid Analysis with no malicious detections.",
+            category="attachment",
+        )
+    except Exception as exc:
+        return lookup_failed("Hybrid Analysis", type(exc).__name__)
+
+
 # --------------------------------------------------------------------------
 # Orchestrator
 # --------------------------------------------------------------------------
@@ -238,7 +296,8 @@ def _redirect_job(link: str, already_aged: list) -> list[Finding]:
 
 
 def reputation_findings(sender_ip: str, urls: list[UrlInfo],
-                        offline: bool = False) -> list[Finding]:
+                        offline: bool = False,
+                        attachment_hashes: list[str] | None = None) -> list[Finding]:
     if offline:
         return [Finding(INFO, "Reputation checks skipped",
                         "Running in offline mode. No external lookups performed.",
@@ -246,10 +305,12 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
 
     load_dotenv()
     domains = list(dict.fromkeys(u.domain for u in urls if u.domain))
+    hashes = list(dict.fromkeys(h for h in (attachment_hashes or []) if h))[:5]
 
     vt_key = os.environ.get("VT_API_KEY", "")
     abuse_key = os.environ.get("ABUSEIPDB_API_KEY", "")
     urlhaus_key = os.environ.get("URLHAUS_API_KEY", "")
+    ha_key = os.environ.get("HYBRID_ANALYSIS_API_KEY", "")
 
     # Every provider call is independent network I/O with an 8s timeout, so
     # run them all concurrently: worst case drops from the SUM of the slow
@@ -260,6 +321,8 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
         tasks += [lambda d=d: _virustotal_domain(d, vt_key) for d in domains[:4]]
     if abuse_key and sender_ip:
         tasks.append(lambda: _abuseipdb(sender_ip, abuse_key))
+    if ha_key and hashes:
+        tasks += [lambda h=h: _hybrid_analysis_hash(h, ha_key) for h in hashes]
     urlhaus_tasks = [lambda u=u: _urlhaus(u.url, urlhaus_key)
                      for u in urls[:10]] if urlhaus_key else []
 
@@ -328,9 +391,12 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                                     f"0 of {urlhaus_clean} links listed on URLhaus.",
                                     category="reputation"))
 
-    skipped = [name for name, key in (("VirusTotal", vt_key),
-                                      ("AbuseIPDB", abuse_key),
-                                      ("URLhaus", urlhaus_key)) if not key]
+    providers = [("VirusTotal", vt_key),
+                 ("AbuseIPDB", abuse_key),
+                 ("URLhaus", urlhaus_key)]
+    if hashes:
+        providers.append(("Hybrid Analysis", ha_key))
+    skipped = [name for name, key in providers if not key]
     if skipped:
         findings.append(Finding(INFO, "Some providers skipped",
                                 f"No API key configured for: {', '.join(skipped)}. "

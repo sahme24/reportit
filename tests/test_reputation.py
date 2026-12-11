@@ -7,7 +7,7 @@ hand on the server.
 """
 
 from threadline import reputation
-from threadline.models import INFO, Finding
+from threadline.models import BAD, INFO, OK, WARN, Finding
 
 
 def test_a_rejected_key_says_so():
@@ -108,3 +108,63 @@ def test_already_reported_keeps_different_findings():
     listed = [Finding(INFO, "Domain age", "a.example registered 3 year(s) ago.")]
     other = Finding(INFO, "Domain age", "b.example registered 9 year(s) ago.")
     assert not reputation._already_reported(listed, other)
+
+
+def test_user_agent_does_not_announce_scanner():
+    ua = reputation._UA["User-Agent"].lower()
+    assert "phishing" not in ua
+    assert "threadline" not in ua
+    assert "mozilla/" in ua
+
+
+class _FakeResp:
+    def __init__(self, status_code, payload=None):
+        self.status_code = status_code
+        self._payload = payload
+
+    def json(self):
+        return self._payload
+
+
+def test_hybrid_analysis_hash_lookup_outcomes(monkeypatch):
+    monkeypatch.setattr(reputation.requests, "get", lambda *a, **kw: _FakeResp(
+        200, [{"verdict": "malicious", "threat_score": 95}]))
+    bad = reputation._hybrid_analysis_hash("a" * 64, "key")
+    assert bad is not None and bad.severity == BAD and bad.category == "attachment"
+
+    monkeypatch.setattr(reputation.requests, "get", lambda *a, **kw: _FakeResp(
+        200, [{"verdict": "suspicious", "threat_score": 45}]))
+    warn = reputation._hybrid_analysis_hash("b" * 64, "key")
+    assert warn is not None and warn.severity == WARN
+
+    monkeypatch.setattr(reputation.requests, "get", lambda *a, **kw: _FakeResp(
+        200, [{"verdict": "no specific threat", "threat_score": 0}]))
+    ok = reputation._hybrid_analysis_hash("c" * 64, "key")
+    assert ok is not None and ok.severity == OK
+
+    monkeypatch.setattr(reputation.requests, "get", lambda *a, **kw: _FakeResp(404, []))
+    assert reputation._hybrid_analysis_hash("d" * 64, "key") is None
+
+    monkeypatch.setattr(reputation.requests, "get", lambda *a, **kw: _FakeResp(200, [None]))
+    assert reputation._hybrid_analysis_hash("f" * 64, "key") is None
+
+    monkeypatch.setattr(reputation.requests, "get", lambda *a, **kw: _FakeResp(429, {}))
+    failed = reputation._hybrid_analysis_hash("e" * 64, "key")
+    assert failed is not None and failed.severity == INFO and "Hybrid Analysis" in failed.title
+
+
+def test_skipped_providers_mentions_hybrid_analysis_only_with_attachments(monkeypatch):
+    monkeypatch.delenv("VT_API_KEY", raising=False)
+    monkeypatch.delenv("ABUSEIPDB_API_KEY", raising=False)
+    monkeypatch.delenv("URLHAUS_API_KEY", raising=False)
+    monkeypatch.delenv("HYBRID_ANALYSIS_API_KEY", raising=False)
+    monkeypatch.setattr(reputation, "load_dotenv", lambda *a, **kw: None)
+
+    no_att = reputation.reputation_findings("", [], offline=False)
+    skipped_no_att = [f.detail for f in no_att if f.title == "Some providers skipped"][0]
+    assert "Hybrid Analysis" not in skipped_no_att
+
+    with_att = reputation.reputation_findings(
+        "", [], offline=False, attachment_hashes=["f" * 64])
+    skipped_att = [f.detail for f in with_att if f.title == "Some providers skipped"][0]
+    assert "Hybrid Analysis" in skipped_att

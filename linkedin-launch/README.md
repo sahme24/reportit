@@ -1,34 +1,33 @@
-# ReportIT.ai LinkedIn Launch Pack
+# CatPhish AI Build-in-Public Launch Pack
 
-Everything post-ready. Anchored to a Day 1 of **Wed Jul 15, 2026**.
+Weekly build-in-public cadence modeled on shipping small increments in public and folding user feedback directly into the next release.
+
+> **Unified Brand:** Always use **CatPhish AI** (`https://catphish.web.app/scan`). The older `ReportIT.ai` drafts (`01-reveal-post.txt` through `06-checklist.md`) are archived here for reference only — do not publish mixed branding.
 
 ## Files
 
 | File | Use it for |
 |---|---|
-| `01-reveal-post.txt` | Copy/paste the reveal post + first comment |
-| `02-scene1-reporter-script.md` | On-camera read + overlay timings |
-| `03-kling-prompts.md` | Paste into kling.ai for Scene 2 |
-| `04-voiceover-scripts.md` | All three VO reads, labeled by voice |
-| `05-trailer-timing-sheet.md` | Full 0-42s edit timeline for CapCut |
-| `06-checklist.md` | Dated execution checklist |
+| `00-increment-1-post.md` | **Active:** Increment #1 LinkedIn post, first comment (`catphish.web.app/scan`), 30s POV video beat sheet, and traction metrics |
+| `01-reveal-post.txt` | *Archived* `ReportIT.ai` big-bang reveal draft |
+| `02-scene1-reporter-script.md` | *Archived* reporter read script |
+| `03-kling-prompts.md` | *Archived* Kling AI prompts (consumer social testing only) |
+| `04-voiceover-scripts.md` | *Archived* trailer VO scripts |
+| `05-trailer-timing-sheet.md` | *Archived* 42s trailer edit timeline |
+| `06-checklist.md` | *Archived* July big-bang calendar |
 
-## Calendar (dates computed, weekends avoided for posts)
+## Weekly Build-in-Public Cadence
 
-| Date | Action |
-|---|---|
-| Wed Jul 15 - Sat Jul 18 | Seed: comment on 8-10 cybersecurity/scam posts daily |
-| Mon Jul 20, morning | Step 2: repost real scam story + your commentary (no product mention) |
-| Wed Jul 22, 8-10am | **Reveal post.** Link in first comment. Stay online 90 min |
-| Jul 23 - Jul 28 | Daily engagement + produce trailer (record, generate, edit) |
-| Wed Jul 29, 8-10am | **Trailer post.** Link in first comment. Stay online 90 min |
+| Increment | What Ships | What You Post |
+|---|---|---|
+| **Increment #1 (This Week)** | Zero-login guest scan, static attachment analyzer, bot-challenge guard, inline feedback button, monoline lynx hero | Honest confession post (`00-increment-1-post.md`) + 30s package-scam POV clip; ask people to try breaking it |
+| **Increment #2 (Week 2)** | Fixes driven directly by `/api/feedback` + user-submitted scam samples | Opsec-safe teardown of real misses/false positives + *"crediting everyone whose feedback shaped this"* |
+| **Increment #3 (Week 3)** | SMS screenshot upload on `/scan`, Chrome extension store packaging, `catphish_mcp.py` walkthrough | Practitioner walkthrough on LinkedIn/GitHub + consumer screenshot demo on Shorts/Reels |
+| **Increment #4 (Week 4)** | Forward-to-scan inbound email path + pull checkpoint review | Metrics share + decision on consumer vs. MSP/practitioner wedge |
 
-Note: your brief's sequence table says trailer on Day 14-16 (Jul 28-30), but checklist item 11 says 14-16 days *after the reveal* (Aug 5-7). Calendar above uses the sequence table. If you want the longer gap, move trailer to Wed Aug 5.
+## Hard Rules (Do Not Break)
 
-## Hard rules (do not break)
-
-- Never 2 posts within 4 hours
-- Link goes in first comment, never post body (~40% reach penalty)
-- Reply to every comment, comments weigh ~2x likes
-- Be online for the full 90-min golden hour on Jul 22 and Jul 29
-- No real broadcast footage anywhere in the trailer, ever
+- Never include an external link in the LinkedIn post body — drop `https://catphish.web.app/scan` in the first comment within 1–2 minutes.
+- Never leak exact detection regexes, scoring weights, or AI prompt templates publicly (Opsec rule).
+- Never use real broadcast news footage in any clip.
+- Reply to every comment during the first 60–90 minutes and credit contributors whose feedback shipped into the next increment.

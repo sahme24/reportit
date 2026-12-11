@@ -66,13 +66,35 @@ CREATE TABLE IF NOT EXISTS oauth_states (
     state TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS anon_uses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_anon_uses_ip ON anon_uses(ip_hash, created_at);
+CREATE TABLE IF NOT EXISTS metrics (
+    key TEXT PRIMARY KEY,
+    value INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    rating TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    tier TEXT NOT NULL DEFAULT 'signed_in',
+    ip_hash TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_ip ON feedback(ip_hash, created_at);
 """
 
 _OAUTH_STATE_MAX_AGE = timedelta(minutes=10)
 
 
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(_DB_PATH)
+    conn = sqlite3.connect(_DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -80,6 +102,10 @@ def _connect() -> sqlite3.Connection:
 
 def init_db() -> None:
     with _connect() as conn:
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+        except sqlite3.OperationalError:
+            pass
         conn.executescript(_SCHEMA)
         # migration for databases created before SMS support
         try:
@@ -104,9 +130,11 @@ def purge_stale() -> None:
     useless the moment they lapse, so don't let them accumulate. Runs at
     startup and on every login, cheap enough to never need a scheduler."""
     cutoff = (datetime.now(timezone.utc) - _OAUTH_STATE_MAX_AGE).isoformat()
+    anon_cutoff = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
     with _connect() as conn:
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (_now(),))
         conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
+        conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
 
 
 # --------------------------------------------------------------------------
@@ -315,6 +343,138 @@ def record_deep_use(user_id: int) -> None:
                      (user_id, _now()))
 
 
+def anon_usage(ip_hash: str) -> tuple[int, str | None]:
+    """Rolling 24-hour guest scan usage per hashed client IP."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT created_at FROM anon_uses WHERE ip_hash = ? AND"
+            " created_at >= ? ORDER BY created_at", (ip_hash, cutoff)).fetchall()
+    if not rows:
+        return 0, None
+    oldest = datetime.fromisoformat(rows[0]["created_at"])
+    return len(rows), (oldest + timedelta(hours=24)).isoformat()
+
+
+def record_anon_use(ip_hash: str) -> None:
+    """Record one anonymous guest scan and bump the aggregate counter."""
+    now = _now()
+    anon_cutoff = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
+    with _connect() as conn:
+        conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
+        conn.execute("INSERT INTO anon_uses (ip_hash, created_at) VALUES (?, ?)",
+                     (ip_hash, now))
+        conn.execute(
+            "INSERT INTO metrics (key, value) VALUES ('anon_scans', 1)"
+            " ON CONFLICT(key) DO UPDATE SET value = value + 1")
+
+
+def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str | None]:
+    """Atomically check and consume one guest scan slot inside BEGIN IMMEDIATE."""
+    if limit <= 0:
+        return False, 0, None
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    cutoff = (now_dt - timedelta(hours=24)).isoformat()
+    anon_cutoff = (now_dt - timedelta(hours=48)).isoformat()
+    conn = sqlite3.connect(_DB_PATH, timeout=15.0, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
+        rows = conn.execute(
+            "SELECT created_at FROM anon_uses WHERE ip_hash = ? AND"
+            " created_at >= ? ORDER BY created_at",
+            (ip_hash, cutoff),
+        ).fetchall()
+        if len(rows) >= limit:
+            oldest = datetime.fromisoformat(rows[0]["created_at"])
+            refresh_at = (oldest + timedelta(hours=24)).isoformat()
+            conn.execute("COMMIT")
+            return False, 0, refresh_at
+        conn.execute(
+            "INSERT INTO anon_uses (ip_hash, created_at) VALUES (?, ?)",
+            (ip_hash, now),
+        )
+        conn.execute(
+            "INSERT INTO metrics (key, value) VALUES ('anon_scans', 1)"
+            " ON CONFLICT(key) DO UPDATE SET value = value + 1"
+        )
+        remaining = max(limit - (len(rows) + 1), 0)
+        oldest = datetime.fromisoformat(rows[0]["created_at"]) if rows else now_dt
+        refresh_at = (oldest + timedelta(hours=24)).isoformat()
+        conn.execute("COMMIT")
+        return True, remaining, refresh_at
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
+def feedback_usage(ip_hash: str) -> int:
+    """Rolling 24-hour feedback count per hashed client IP."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) c FROM feedback WHERE ip_hash = ? AND created_at >= ?",
+            (ip_hash, cutoff)).fetchone()
+    return row["c"] if row else 0
+
+
+def record_feedback(case_id: str, verdict: str, kind: str, rating: str,
+                    note: str, tier: str, ip_hash: str) -> None:
+    """Persist structured verdict feedback without any raw message text."""
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO feedback (case_id, verdict, kind, rating, note, tier,"
+            " ip_hash, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (case_id[:64], verdict[:32], kind[:16], rating[:16],
+             note[:500], tier[:16], ip_hash[:64], _now()))
+
+
+def record_feedback_if_allowed(case_id: str, verdict: str, kind: str,
+                               rating: str, note: str, tier: str,
+                               ip_hash: str, limit: int) -> bool:
+    """Atomically check feedback quota and persist one entry inside BEGIN IMMEDIATE."""
+    if limit <= 0:
+        return False
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    now = _now()
+    conn = sqlite3.connect(_DB_PATH, timeout=15.0, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT COUNT(*) c FROM feedback WHERE ip_hash = ? AND created_at >= ?",
+            (ip_hash, cutoff),
+        ).fetchone()
+        if (row["c"] if row else 0) >= limit:
+            conn.execute("COMMIT")
+            return False
+        conn.execute(
+            "INSERT INTO feedback (case_id, verdict, kind, rating, note, tier,"
+            " ip_hash, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (case_id[:64], verdict[:32], kind[:16], rating[:16],
+             note[:500], tier[:16], ip_hash[:64], now),
+        )
+        conn.execute("COMMIT")
+        return True
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
 def user_scans(user_id: int, limit: int = 50) -> list[dict]:
     with _connect() as conn:
         rows = conn.execute(
@@ -330,14 +490,19 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
 
 def public_stats() -> dict:
     with _connect() as conn:
+        row = conn.execute(
+            "SELECT value FROM metrics WHERE key = 'anon_scans'").fetchone()
+        anon_scans = row["value"] if row else 0
         return {
             "scans": conn.execute("SELECT COUNT(*) c FROM scans").fetchone()["c"],
+            "anon_scans": anon_scans,
             "users": conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"],
             "threats": conn.execute(
                 "SELECT COUNT(*) c FROM scans WHERE verdict IN"
                 " ('MALICIOUS', 'SUSPICIOUS')").fetchone()["c"],
             "indicators": conn.execute(
                 "SELECT COALESCE(SUM(bad_findings),0) c FROM scans").fetchone()["c"],
+            "feedback": conn.execute("SELECT COUNT(*) c FROM feedback").fetchone()["c"],
         }
 
 

@@ -205,3 +205,84 @@ def test_screenshots_are_sent_and_capped():
         if block["type"] == "image":
             images = images + 1
     assert images == ai._MAX_SCREENSHOTS
+
+
+def test_system_prompt_avoids_overconfident_clean_wording():
+    assert "clearly legitimate" not in ai._SYSTEM.lower()
+    assert "no phishing indicators detected" in ai._SYSTEM.lower()
+
+
+def test_select_tier_and_skip_obvious(monkeypatch):
+    clean_case = {
+        "kind": "email", "score": 0,
+        "auth": {"spf": "pass", "dkim": "pass", "dmarc": "pass"},
+        "findings": [{"severity": "ok", "title": "DMARC pass"}],
+        "sandbox": [],
+    }
+    assert ai.select_tier(clean_case) == "fast"
+
+    ambiguous_case = sample_case()
+    assert ai.select_tier(ambiguous_case) == "deep"
+
+    obvious_phish = {
+        "kind": "email", "score": 90,
+        "auth": {"spf": "fail", "dkim": "none", "dmarc": "fail"},
+        "findings": [{"severity": "bad", "title": "A"}, {"severity": "bad", "title": "B"}],
+        "sandbox": [],
+    }
+    assert ai.select_tier(obvious_phish) == "fast"
+
+    monkeypatch.setenv("REPORTIT_AI_SKIP_OBVIOUS", "on")
+    assert ai.should_skip_ai(clean_case) is True
+    assert ai.should_skip_ai(ambiguous_case) is False
+    monkeypatch.setenv("REPORTIT_AI_SKIP_OBVIOUS", "off")
+    assert ai.should_skip_ai(clean_case) is False
+
+
+def test_analyze_case_fast_tier_skips_screenshots_and_uses_low_effort(monkeypatch):
+    captured = {}
+
+    class _FakeMessages:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+
+            class _Block:
+                type = "text"
+                text = good_answer(4)
+
+            class _Resp:
+                stop_reason = "end_turn"
+                content = [_Block()]
+
+            return _Resp()
+
+    class _FakeBeta:
+        messages = _FakeMessages()
+
+    class _FakeAnthropic:
+        def __init__(self, **kwargs):
+            self.beta = _FakeBeta()
+
+    monkeypatch.setattr(ai.anthropic, "Anthropic", _FakeAnthropic)
+    monkeypatch.setattr(ai, "_FAST_MODEL", "claude-haiku-fast-test")
+
+    fast_case = {
+        "kind": "email", "score": 0,
+        "headers": {"from": "a@example.com", "subject": "Receipt"},
+        "auth": {"spf": "pass", "dkim": "pass", "dmarc": "pass"},
+        "body_preview": "Thanks for your order.",
+        "findings": [],
+        "urls": [],
+        "sandbox": [{"url": "https://example.com", "landed_on": "example.com", "screenshot": "AAAA"}],
+    }
+    res = ai.analyze_case(fast_case)
+    assert res["risk_score"] == 4
+    assert captured["model"] == "claude-haiku-fast-test"
+    assert "effort" not in captured["output_config"]
+    blocks = captured["messages"][0]["content"]
+    assert not any(b.get("type") == "image" for b in blocks)
+
+    captured.clear()
+    monkeypatch.setattr(ai, "_FAST_MODEL", "")
+    ai.analyze_case(fast_case)
+    assert captured["output_config"]["effort"] == "low"

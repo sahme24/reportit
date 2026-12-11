@@ -126,6 +126,35 @@ def is_available() -> bool:
     return _PLAYWRIGHT_AVAILABLE and _ENABLED and _BROWSER_USABLE
 
 
+def detect_bot_challenge(title: str, body_text: str) -> str:
+    """Detect Cloudflare / Turnstile / anti-bot interstitial pages.
+
+    Returns a short reason when the loaded page appears to be an anti-bot
+    challenge rather than the real destination, or "" otherwise.
+    """
+    t = (title or "").lower()
+    b = (body_text or "").lower()
+    combined = t + "\n" + b
+
+    if "just a moment" in t:
+        return "Cloudflare browser check"
+
+    markers = (
+        ("attention required! | cloudflare", "Cloudflare interstitial"),
+        ("cf-browser-verification", "Cloudflare browser verification"),
+        ("verify you are human", "human verification challenge"),
+        ("checking your browser", "browser verification challenge"),
+        ("ddos-guard", "DDoS-Guard interstitial"),
+        ("enable javascript and cookies to continue", "JS/cookie challenge"),
+    )
+    for phrase, reason in markers:
+        if phrase in combined:
+            return reason
+    if "cloudflare" in combined and "ray id" in combined:
+        return "Cloudflare challenge page"
+    return ""
+
+
 def _blank_result() -> dict:
     return {
         "url": "",
@@ -139,6 +168,8 @@ def _blank_result() -> dict:
         "credential_fields": [],
         "iframe_count": 0,
         "urgent_text": "",
+        "bot_blocked": False,
+        "bot_challenge_reason": "",
         "redirects": [],
         "third_party_hosts": [],
         "console_errors": [],
@@ -280,6 +311,8 @@ async def _observe_page(page) -> dict:
         "credential_fields": [],
         "iframe_count": 0,
         "urgent_text": "",
+        "bot_blocked": False,
+        "bot_challenge_reason": "",
     }
     try:
         out["title"] = await page.title()
@@ -319,12 +352,18 @@ async def _observe_page(page) -> dict:
 
     # Urgency wording on the landing page itself, using the same phrase list
     # the message-content analyzer already uses.
+    body = ""
     try:
         body = (await page.inner_text("body", timeout=5000)).lower()
         hit = next((p for p in URGENCY_PHRASES if p in body), "")
         out["urgent_text"] = hit
     except Exception:
         pass
+
+    challenge = detect_bot_challenge(out["title"], body)
+    if challenge:
+        out["bot_blocked"] = True
+        out["bot_challenge_reason"] = challenge
 
     return out
 
@@ -560,6 +599,13 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
     result["threat_signals"] = signals
     result["threat_level"] = ("malicious" if score >= 55
                               else "suspicious" if score >= 25 else "none")
+    if result.get("bot_blocked") and result["threat_level"] == "none":
+        result["threat_level"] = "unverified"
+        msg = "blocked by anti-bot challenge (landing page contents unverified)"
+        if msg not in result["observations"]:
+            result["observations"].append(msg)
+        if msg not in result["threat_signals"]:
+            result["threat_signals"].append(msg)
     return result
 
 
@@ -588,7 +634,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None) -> d
 sandbox_analyze_url = detonate
 
 
-_LEVEL_RANK = {"malicious": 2, "suspicious": 1, "none": 0}
+_LEVEL_RANK = {"malicious": 3, "suspicious": 2, "unverified": 1, "none": 0}
 
 
 def _clip(text: str, limit: int) -> str:
@@ -678,6 +724,10 @@ def _landing_node(before: ChainNode, worst: dict | None, any_failed: bool) -> Ch
         return ChainNode("Landing Page", "credential trap", BAD)
     if level == "suspicious":
         return ChainNode("Landing Page", "suspicious page", WARN)
+    if level == "unverified":
+        if before.severity == BAD:
+            return before
+        return ChainNode("Landing Page", "bot-blocked", INFO)
     return ChainNode("Landing Page", "nothing flagged", OK)
 
 
@@ -694,4 +744,9 @@ def sandbox_finding(result: dict, url: str) -> Finding | None:
         return Finding(WARN, f"Landing page behaved suspiciously: {result['landed_on']}",
                        f"Opened {url} in a sandbox: " + "; ".join(signals) + ".",
                        weight=15, category="sandbox")
+    if level == "unverified":
+        reason = result.get("bot_challenge_reason") or "anti-bot challenge"
+        return Finding(INFO, f"Landing page blocked inspection: {result['landed_on']}",
+                       f"Opened {url} in a sandbox, but {reason} prevented "
+                       "inspecting the destination page.", category="sandbox")
     return None

@@ -23,28 +23,32 @@ function normalizeVerdict(verdict) {
 
 function buildScanRequest(type, payload) {
   if (type === "SCAN_EMAIL") {
+    const hasHeaders = Boolean(payload.sender || payload.replyTo || payload.subject);
     const lines = [];
-    if (payload.sender) lines.push(`From: ${payload.sender}`);
-    if (payload.replyTo) lines.push(`Reply-To: ${payload.replyTo}`);
-    if (payload.subject) lines.push(`Subject: ${payload.subject}`);
-    lines.push("");
+    if (hasHeaders) {
+      if (payload.sender) lines.push(`From: ${payload.sender}`);
+      if (payload.replyTo) lines.push(`Reply-To: ${payload.replyTo}`);
+      if (payload.subject) lines.push(`Subject: ${payload.subject}`);
+      lines.push("");
+    }
     const body = String(payload.bodySnippet || "").trim();
     if (body) lines.push(body);
     const links = Array.isArray(payload.links)
       ? payload.links.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u) && !body.includes(u))
       : [];
     if (links.length) {
-      lines.push("", ...links);
+      if (body) lines.push("");
+      lines.push(...links);
     }
     return {
       raw: lines.join("\n").trim() || "(empty message)",
-      kind: "email",
+      kind: hasHeaders ? "email" : "sms",
       offline: false,
     };
   }
 
   const rawText = String(payload.text || "").trim();
-  const hasEmailHeaders = /^(From|To|Subject|Date|Return-Path|Authentication-Results|Received):/im.test(rawText);
+  const hasEmailHeaders = /^(From|To|Subject|Date|Return-Path|Authentication-Results|Received):/i.test(rawText);
   return {
     raw: rawText,
     kind: hasEmailHeaders ? "email" : "sms",
@@ -117,14 +121,16 @@ function normalizeCaseResponse(caseData, apiBase) {
     }
   }
 
+  const tier = caseData?.tier === "anonymous" ? "anonymous" : "signed_in";
   return {
     id: String(caseData?.case_id || Date.now()),
+    tier,
     verdict,
     score,
     summary,
     reasons,
     hops,
-    reportUrl: `${apiBase}/history`,
+    reportUrl: tier === "anonymous" ? `${apiBase}/scan` : `${apiBase}/history`,
   };
 }
 
@@ -146,9 +152,9 @@ async function setCachedVerdict(cacheKey, data) {
 }
 
 async function saveRecentScan(scanSummary) {
-  const { recentScans = [] } = await chrome.storage.local.get("recentScans");
+  const { recentScans = [] } = await chrome.storage.session.get("recentScans");
   const updated = [scanSummary, ...recentScans.filter((s) => s.id !== scanSummary.id)].slice(0, 10);
-  await chrome.storage.local.set({ recentScans: updated });
+  await chrome.storage.session.set({ recentScans: updated });
 }
 
 async function updateTabBadge(tabId, verdict) {
@@ -167,21 +173,23 @@ async function callCatPhishScanApi(type, payload, apiBase) {
     body: JSON.stringify(scanReq),
   });
 
-  if (response.status === 401) {
-    const err = new Error("Sign in to CatPhish to scan");
-    err.needsAuth = true;
-    err.loginUrl = `${apiBase}/login`;
-    throw err;
-  }
-
   if (!response.ok) {
+    let errBody = null;
     let detail = `CatPhish API error (${response.status})`;
     try {
-      const errBody = await response.json();
+      errBody = await response.json();
       if (typeof errBody?.detail === "string") detail = errBody.detail;
       else if (typeof errBody?.detail?.message === "string") detail = errBody.detail.message;
     } catch {
       /* ignore non-JSON error bodies */
+    }
+    if (response.status === 401 || (response.status === 429 && errBody?.detail?.needs_auth)) {
+      const err = new Error(
+        response.status === 401 ? "Sign in to CatPhish to scan" : detail
+      );
+      err.needsAuth = true;
+      err.loginUrl = `${apiBase}/login?next=/scan`;
+      throw err;
     }
     throw new Error(detail);
   }
@@ -200,14 +208,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         if (!data) {
           data = await callCatPhishScanApi(message.type, message.payload || {}, apiBase);
-          if (cacheKey) await setCachedVerdict(cacheKey, data);
+          if (cacheKey && data.tier !== "anonymous") {
+            await setCachedVerdict(cacheKey, data);
+          }
         }
 
         await saveRecentScan({
           id: data.id || String(Date.now()),
           label: message.payload?.subject || message.payload?.text?.slice(0, 48) || "Scanned message",
           verdict: data.verdict,
-          reportUrl: data.reportUrl || `${apiBase}/history`,
+          reportUrl: data.reportUrl || `${apiBase}/scan`,
           scannedAt: Date.now(),
         });
 

@@ -51,7 +51,7 @@
       : senderName;
 
     return {
-      messageId: container.getAttribute("data-message-id") || subjectEl?.textContent?.trim() || "active",
+      messageId: container.getAttribute("data-message-id") || "",
       sender,
       replyTo: replyToEl?.getAttribute("email") || "",
       subject: subjectEl?.textContent?.trim() || "",
@@ -132,7 +132,7 @@
       chrome.runtime.sendMessage(
         {
           type: "SCAN_EMAIL",
-          cacheKey: emailCtx.messageId,
+          cacheKey: emailCtx.messageId || null,
           payload: {
             sender: emailCtx.sender,
             replyTo: emailCtx.replyTo,
@@ -150,7 +150,7 @@
               const loginHref = safeHttpUrl(res.loginUrl);
               drawer.innerHTML = `
                 <div class="title">Sign in required</div>
-                <div style="color:#B8A99A;margin-bottom:8px;">Sign in once on CatPhish, then click to scan this message.</div>
+                <div style="color:#B8A99A;margin-bottom:8px;">${esc(res.error || "Sign in once on CatPhish, then click to scan this message.")}</div>
                 <a class="link" href="${esc(loginHref)}" target="_blank" rel="noopener noreferrer">Sign in to CatPhish &rarr;</a>
               `;
               drawer.classList.add("open");
@@ -193,8 +193,10 @@
   }
 
   function scanDomForOpenMessage() {
-    const msgContainer = document.querySelector("[data-message-id]");
-    if (!msgContainer) return;
+    const containers = Array.from(document.querySelectorAll("[data-message-id]"));
+    if (!containers.length) return;
+    const expanded = containers.filter((el) => el.querySelector(".a3s"));
+    const msgContainer = expanded.length ? expanded[expanded.length - 1] : containers[containers.length - 1];
     const msgId = msgContainer.getAttribute("data-message-id");
     if (msgId && msgId === lastMessageId && document.getElementById(ROOT_ID)) return;
 

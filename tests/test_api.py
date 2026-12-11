@@ -40,9 +40,103 @@ def test_favicon_ico_serves():
     assert "icon" in r.headers.get("content-type", "").lower()
 
 
-def test_scan_requires_auth():
-    r = client.post("/api/scan", json={"raw": "hello"})
-    assert r.status_code == 401
+def _clear_anon_state():
+    with db._connect() as conn:
+        conn.execute("DELETE FROM anon_uses")
+        conn.execute("DELETE FROM feedback")
+
+
+def test_anonymous_guest_scan_runs_deterministically_and_rate_limits(monkeypatch):
+    _clear_anon_state()
+    import threadline.scanner as scanner_module
+
+    monkeypatch.setattr(scanner_module, "reputation_findings", lambda *a, **kw: [])
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "analyze_case",
+                        lambda case: (_ for _ in ()).throw(AssertionError("guest scan must not call AI")))
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
+
+    async def _no_sandbox(*a, **kw):
+        raise AssertionError("guest scan must not open links in sandbox")
+    monkeypatch.setattr(app_module.sandbox, "detonate", _no_sandbox)
+
+    before_scans = db.public_stats()["scans"]
+    before_anon = db.public_stats()["anon_scans"]
+    raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
+
+    # Guest scan #1 (POST, offline=False tests that guest tier suppresses AI & sandbox online too)
+    r1 = client.post("/api/scan", json={"raw": raw, "offline": False})
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["tier"] == "anonymous"
+    assert d1["verdict"] == "MALICIOUS"
+    assert d1["anon_scans_left"] == app_module._ANON_DAILY_LIMIT - 1
+    assert db.public_stats()["scans"] == before_scans
+    assert db.public_stats()["anon_scans"] == before_anon + 1
+
+    # Guest scan #2 (WebSocket)
+    with client.websocket_connect("/ws/scan") as ws:
+        ws.send_json({"raw": raw, "offline": False})
+        events = _drain_ws(ws)
+    assert events[-1]["type"] == "scan_complete"
+    assert events[-1]["data"]["tier"] == "anonymous"
+    assert events[-1]["data"]["anon_scans_left"] == 0
+
+    # Guest scan #3 hits the IP daily limit and prompts sign-in.
+    r3 = client.post("/api/scan", json={"raw": raw, "offline": False})
+    assert r3.status_code == 429
+    assert r3.json()["detail"]["needs_auth"] is True
+
+    with client.websocket_connect("/ws/scan") as ws:
+        ws.send_json({"raw": raw, "offline": False})
+        msg = ws.receive_json()
+    assert msg["type"] == "error"
+    assert msg["needs_auth"] is True
+
+
+def test_trust_proxy_uses_rightmost_xff_against_spoofing(monkeypatch):
+    _clear_anon_state()
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    raw = (app_module.SAMPLES / "clean-notification.eml").read_text(encoding="utf-8")
+    for idx in range(app_module._ANON_DAILY_LIMIT):
+        r = client.post(
+            "/api/scan",
+            json={"raw": raw, "offline": True},
+            headers={"X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.9"},
+        )
+        assert r.status_code == 200
+    blocked = client.post(
+        "/api/scan",
+        json={"raw": raw, "offline": True},
+        headers={"X-Forwarded-For": "198.51.100.99, 203.0.113.9"},
+    )
+    assert blocked.status_code == 429
+
+
+def test_skip_obvious_sets_ai_skipped_without_spending_quota(monkeypatch):
+    c = _signed_in_client()
+    import threadline.scanner as scanner_module
+
+    monkeypatch.setattr(scanner_module, "reputation_findings", lambda *a, **kw: [])
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "analyze_case",
+                        lambda case: (_ for _ in ()).throw(AssertionError("skip_obvious should skip AI")))
+    monkeypatch.setenv("REPORTIT_AI_SKIP_OBVIOUS", "on")
+
+    raw = (app_module.SAMPLES / "clean-notification.eml").read_text(encoding="utf-8")
+    r = c.post("/api/scan", json={"raw": raw, "offline": False})
+    assert r.status_code == 200
+    data = r.json()
+    assert data.get("ai_skipped") is True
+    assert "ai_opinion" not in data
+    assert c.get("/api/my/stats").json()["ai_uses_left"] == app_module._AI_DAILY_LIMIT
+
+
+def test_private_endpoints_still_require_auth():
+    assert client.get("/api/history").status_code == 401
+    assert client.get("/api/my/stats").status_code == 401
+    assert client.post("/api/explain", json={"case": {}}).status_code == 401
 
 
 def test_scan_roundtrip_and_history():
@@ -316,17 +410,6 @@ def _drain_ws(ws) -> list[dict]:
             return events
 
 
-def test_ws_scan_requires_auth():
-    """An unauthenticated socket must be closed, not served."""
-    from starlette.websockets import WebSocketDisconnect
-    try:
-        with client.websocket_connect("/ws/scan") as ws:
-            ws.receive_json()
-        raise AssertionError("unauthenticated websocket was not closed")
-    except WebSocketDisconnect as e:
-        assert e.code == 1008
-
-
 def test_ws_scan_streams_stages_then_the_same_case_as_post():
     """The streaming endpoint is the POST endpoint with progress events in
     front of it: the stages must arrive in order and the final case must
@@ -572,6 +655,42 @@ def test_config_says_whether_deep_investigation_is_available():
     cfg = client.get("/api/config").json()
     assert "deep" in cfg
     assert cfg["deep_daily_limit"] == app_module._DEEP_DAILY_LIMIT
+    assert cfg["anon_daily_limit"] == app_module._ANON_DAILY_LIMIT
+
+
+def test_feedback_endpoint_records_without_storing_body_and_rate_limits():
+    _clear_anon_state()
+    before_fb = db.public_stats()["feedback"]
+    r = client.post("/api/feedback", json={
+        "case_id": "ABC123", "verdict": "MALICIOUS", "kind": "sms",
+        "rating": "wrong", "note": "Legitimate bank alert",
+    })
+    assert r.status_code == 200
+    assert r.json() == {"ok": True}
+    assert db.public_stats()["feedback"] == before_fb + 1
+
+    bad = client.post("/api/feedback", json={
+        "case_id": "ABC123", "verdict": "BOGUS", "kind": "sms",
+        "rating": "wrong", "note": "",
+    })
+    assert bad.status_code == 400
+
+    bad_id = client.post("/api/feedback", json={
+        "case_id": "../bad id!", "verdict": "MALICIOUS", "kind": "sms",
+        "rating": "wrong", "note": "",
+    })
+    assert bad_id.status_code == 400
+
+    for _ in range(app_module._FEEDBACK_DAILY_LIMIT - 1):
+        assert client.post("/api/feedback", json={
+            "case_id": "ABC123", "verdict": "SUSPICIOUS", "kind": "email",
+            "rating": "accurate", "note": "",
+        }).status_code == 200
+    limited = client.post("/api/feedback", json={
+        "case_id": "ABC123", "verdict": "SUSPICIOUS", "kind": "email",
+        "rating": "accurate", "note": "",
+    })
+    assert limited.status_code == 429
 
 
 def test_expired_sessions_are_purged():
