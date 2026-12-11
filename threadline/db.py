@@ -1,6 +1,7 @@
 """SQLite storage: users, sessions, and scan history.
 
-Single-file database (threadline.db by default, THREADLINE_DB to override).
+Single-file database. ``REPORTIT_DB_PATH`` selects where it lives (default
+``threadline.db``); ``THREADLINE_DB`` is still honoured for older setups.
 Sign-in is Google-only: no passwords are stored, just the verified Google
 identity (email, name, subject id) and a session token.
 """
@@ -13,7 +14,6 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-_DB_PATH = Path(os.environ.get("THREADLINE_DB", "threadline.db"))
 SESSION_DAYS = 30
 
 _SCHEMA = """
@@ -93,8 +93,23 @@ CREATE INDEX IF NOT EXISTS idx_feedback_ip ON feedback(ip_hash, created_at);
 _OAUTH_STATE_MAX_AGE = timedelta(minutes=10)
 
 
+def _db_path() -> Path:
+    """Resolve the database file at call time so environment changes (and
+    per-test overrides) take effect without re-importing the module."""
+    return Path(os.environ.get("REPORTIT_DB_PATH")
+                or os.environ.get("THREADLINE_DB")
+                or "threadline.db")
+
+
+def _ensure_parent(path: Path) -> None:
+    """Create the directory a configured database path needs, if any."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(_DB_PATH, timeout=15.0)
+    path = _db_path()
+    _ensure_parent(path)
+    conn = sqlite3.connect(path, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -377,7 +392,9 @@ def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str | None]
     now = now_dt.isoformat()
     cutoff = (now_dt - timedelta(hours=24)).isoformat()
     anon_cutoff = (now_dt - timedelta(hours=48)).isoformat()
-    conn = sqlite3.connect(_DB_PATH, timeout=15.0, isolation_level=None)
+    path = _db_path()
+    _ensure_parent(path)
+    conn = sqlite3.connect(path, timeout=15.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys = ON")
@@ -445,7 +462,9 @@ def record_feedback_if_allowed(case_id: str, verdict: str, kind: str,
         return False
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
     now = _now()
-    conn = sqlite3.connect(_DB_PATH, timeout=15.0, isolation_level=None)
+    path = _db_path()
+    _ensure_parent(path)
+    conn = sqlite3.connect(path, timeout=15.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys = ON")

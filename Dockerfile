@@ -37,7 +37,7 @@ COPY --chown=appuser:appuser . .
 #   docker run -p 8080:8080 -v reportit-data:/data --env-file .env reportit
 # For Cloud Run, mount a Cloud Storage bucket instead (see README's Deploy
 # section) so the database survives cold starts and redeploys.
-ENV THREADLINE_DB=/data/threadline.db
+ENV REPORTIT_DB_PATH=/data/threadline.db
 RUN mkdir /data && chown appuser:appuser /data
 VOLUME /data
 

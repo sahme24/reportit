@@ -43,7 +43,7 @@ services:
       # Overrides whatever .env says: the database must land on the named
       # volume below, not inside the container's own filesystem, or every
       # rebuild silently wipes the users table.
-      THREADLINE_DB: /data/threadline.db
+      REPORTIT_DB_PATH: /data/threadline.db
       PORT: "8080"
     volumes:
       - catphish-data:/data

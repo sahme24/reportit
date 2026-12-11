@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "CatPhish — Email Phishing Scanner",
-  "version": "0.1.0",
-  "description": "Know if that email is real. Follows every link's redirects hop by hop and shows a clear verdict with every reason shown.",
+  "name": "CatPhish — scam email checker",
+  "version": "1.0.0",
+  "description": "Scan the email you're reading for phishing signs, with plain-English reasons and risky links shown.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -10,22 +10,20 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "CatPhish Scanner",
+    "default_title": "CatPhish — scan this email",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
-      "48": "icons/icon-48.png"
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
     }
   },
   "permissions": [
-    "storage",
-    "activeTab"
+    "storage"
   ],
   "host_permissions": [
     "https://mail.google.com/*",
-    "https://outlook.live.com/*",
-    "https://outlook.office.com/*",
     "https://catphish.web.app/*"
   ],
   "background": {

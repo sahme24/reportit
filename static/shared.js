@@ -24,11 +24,11 @@ const CatPhish = {
     // who already picked light keeps it: the stored choice still wins.
     get() {
       let saved = null;
-      try { saved = localStorage.getItem("reportit-theme"); } catch { saved = null; }
+      try { saved = localStorage.getItem("catphish-theme"); } catch { saved = null; }
       return saved || "dark";
     },
     set(mode) {
-      try { localStorage.setItem("reportit-theme", mode); } catch { /* private mode */ }
+      try { localStorage.setItem("catphish-theme", mode); } catch { /* private mode */ }
       document.documentElement.dataset.theme = mode;
       const btn = document.querySelector(".theme-toggle");
       if (btn) btn.textContent = mode === "dark" ? "☀" : "☾";
@@ -49,7 +49,7 @@ const CatPhish = {
   },
 
   dismissBanner() {
-    localStorage.setItem("reportit-banner", "off");
+    localStorage.setItem("catphish-banner", "off");
     const el = document.querySelector(".announce");
     if (el) el.remove();
   },
@@ -62,7 +62,7 @@ const CatPhish = {
     const link = (href, label) =>
       `<a href="${href}" class="${active === href ? "active" : ""}">${label}</a>`;
 
-    const banner = localStorage.getItem("reportit-banner") === "off" ? "" : `
+    const banner = localStorage.getItem("catphish-banner") === "off" ? "" : `
       <div class="announce">
         New: every scan now follows each link's redirects hop by hop, then
         opens where it lands in a sandbox.

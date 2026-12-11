@@ -3,7 +3,7 @@
 ## Phase 1: Seed (Wed Jul 15 - Sat Jul 18)
 
 - [ ] Comment on 8-10 cybersecurity/scam-news posts per day, 4 days
-- [ ] Zero mentions of ReportIT.ai
+- [ ] Zero mentions of CatPhish
 
 ## Phase 2: Repost (Mon Jul 20)
 

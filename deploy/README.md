@@ -20,10 +20,11 @@ here too. Find that out first, before doing any of the work below.
 **2. The 24 GB ARM shape is often unavailable.** `VM.Standard.A1.Flex` is
 the one worth having, and busy regions return "Out of capacity" for days.
 Retry, or pick a quieter region at signup — the home region can't be
-changed later. The always-available fallback (`VM.Standard.E2.1.Micro`) has
-**1 GB of RAM**, which is not enough for Chromium: on that shape set
-`REPORTIT_SANDBOX=off` and you lose link detonation but keep every other
-check.
+changed later. Give the Playwright sandbox at least **2 GB of RAM**
+(Chromium alone peaks near 1 GB, and the OS plus the app need the rest).
+The always-available fallback (`VM.Standard.E2.1.Micro`) has only 1 GB, so
+on that shape set `REPORTIT_SANDBOX=off` and you lose link detonation but
+keep every other check.
 
 **3. Your OAuth client is in a project you're abandoning.** Sign-in is
 Google-only, and the existing client lives in the delinquent GCP project.
@@ -101,7 +102,10 @@ VT_API_KEY=...                # all three below are optional
 ABUSEIPDB_API_KEY=...
 URLHAUS_API_KEY=...
 
-# On the 1 GB micro shape, uncomment -- Chromium will not fit:
+# Link detonation is on by default; it needs >= 2 GB RAM.
+REPORTIT_SANDBOX=on
+
+# On the 1 GB micro shape, use this instead -- Chromium will not fit:
 # REPORTIT_SANDBOX=off
 ```
 
@@ -109,6 +113,12 @@ URLHAUS_API_KEY=...
 source of `_CANONICAL_HOST` in `app.py`, which redirects any request
 arriving on a different hostname. Get it wrong and every request bounces
 somewhere unexpected.
+
+**Storage.** The database path comes from `REPORTIT_DB_PATH` (default
+`threadline.db`). Compose pins it to `/data/threadline.db`, which is the
+`catphish-data` named volume, so it survives rebuilds and reboots. Do not
+point it at a path outside that volume unless you have mounted one there
+yourself.
 
 **6. Start it.**
 
@@ -138,21 +148,30 @@ docker compose logs caddy | grep -i certif  # certificate issuance
 git pull && cd deploy && docker compose up -d --build
 ```
 
-**Backups.** The database is a Docker named volume, so it survives rebuilds
-and reboots but *not* `docker compose down -v`. Copy it somewhere real:
+**Backups.** The database is on the `catphish-data` Docker named volume at
+`/data/threadline.db` (the value of `REPORTIT_DB_PATH`). It survives
+rebuilds and reboots but *not* `docker compose down -v`, a disk failure, or
+the VM being reclaimed. `deploy/backup.sh` takes a consistent snapshot with
+SQLite's `.backup` (safe while the app is writing), keeps the last 14, and
+writes to `./backups` by default:
 
 ```bash
-docker compose cp app:/data/threadline.db ./threadline-backup.db
+bash deploy/backup.sh                 # -> ./backups/threadline-YYYYMMDD-HHMM.db
+bash deploy/backup.sh /mnt/external   # write the snapshot elsewhere
 ```
+
+Run it on a daily cron, and copy the snapshots off the VM — a backup on the
+same machine only protects against a bad deploy.
 
 **WebSockets work here.** Firebase Hosting was dropping the upgrade, which
 forced every scan onto the HTTP fallback. Caddy proxies WebSockets
 natively, so live scan progress works on this setup — something that was
 never possible on the old domain.
 
-**Memory.** Each scan opens a real browser. On the 24 GB shape that's a
-non-issue; `REPORTIT_SANDBOX_CONCURRENCY` (default 1) caps how many pages
-open at once. On a 1 GB VM leave it at 1: Chromium alone peaks near
-800 MB there, at 3 the same scan measured three times slower, and at 2 a
-batch could stall for minutes while the box swapped. If you size up the
-VM, raise it and `REPORTIT_SANDBOX_BUDGET_S` together.
+**Memory.** Each scan opens a real browser, so the sandbox needs at least
+**2 GB RAM**; on the 24 GB shape that's a non-issue. `REPORTIT_SANDBOX_CONCURRENCY`
+(default 1) caps how many pages open at once. On a 1 GB VM disable the
+sandbox entirely (`REPORTIT_SANDBOX=off`): Chromium alone peaks near 800 MB
+there, at 3 the same scan measured three times slower, and at 2 a batch
+could stall for minutes while the box swapped. If you size up the VM, raise
+concurrency and `REPORTIT_SANDBOX_BUDGET_S` together.

@@ -9,7 +9,7 @@ the single most reported crime type. Seniors alone lost $7.7 billion, up
 Not because they weren't careful. Because nobody gave them a way to
 actually check.
 
-Today I'm presenting ReportIT.ai
+Today I'm presenting CatPhish
 
 A tool I've spent the last 7 months building to automate the process of
 scanning, validating, and reporting phishing emails and texts.
@@ -20,7 +20,7 @@ Someone loses their savings to a message that looked just real enough.
 Enterprises have SOC teams and threat intel platforms for this. The
 average person has nothing. No second opinion before they click.
 
-ReportIT.ai gives that second opinion. Paste a suspicious email or text,
+CatPhish gives that second opinion. Paste a suspicious email or text,
 and it:
 
 - Scans headers, links, and sender reputation
@@ -38,7 +38,7 @@ this is for you.
 
 === FIRST COMMENT (post immediately after the post is live) ===
 
-Try it here, no account needed: https://reportit-ai.web.app/
+Try it here, no account needed: https://catphish.web.app/scan
 
 Would love feedback, especially on scans that get it wrong.
 

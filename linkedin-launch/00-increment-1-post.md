@@ -1,4 +1,4 @@
-# CatPhish AI — Increment #1 Build-in-Public Drop
+# CatPhish — Increment #1 Build-in-Public Drop
 
 Follows the weekly build-in-public loop: ship something real, share what changed honestly, ask for concrete feedback, and fold real user findings into Increment #2.
 
@@ -8,7 +8,7 @@ Follows the weekly build-in-public loop: ship something real, share what changed
 
 ## 1. LinkedIn Increment #1 Post (paste as-is — NO link in post body)
 
-I spent months privately building **CatPhish AI** to help everyday people check suspicious emails and texts before clicking.
+I spent months privately building **CatPhish** to help everyday people check suspicious emails and texts before clicking.
 
 Last week I realized I broke the most basic rule of shipping: I was building a "no account needed" phishing checker... and still gating the scanner behind a Google login wall until it "felt ready."
 
@@ -18,7 +18,7 @@ So I stopped waiting and just shipped **Increment #1** live:
 
 1. **Zero-login instant scans:** Paste any suspicious email or SMS on `/scan` and run full deterministic checks (SPF/DKIM/DMARC, homoglyph lookalikes, redirect tracing, 10-language lure patterns, and domain age) with no account required.
 2. **Static attachment inspection:** Checks disguised extensions, magic-byte mismatches, PDF script/launch triggers, HTML smuggling, Office macros/remote templates, and nested ZIP payloads without executing anything.
-3. **Honest edge-case guards:** Anti-bot challenge pages now show up as *unverified* instead of silently passing as clean, and "clean" results never pretend to be a 100% guarantee.
+3. **Honest edge-case guards:** Anti-bot challenge pages now show up as *unverified* instead of silently passing as clean, and a clean result never means a guarantee — only that no phishing indicators showed up in the signals we checked.
 4. **Built-in feedback button:** Hit **"Wrong verdict? Report it"** right on any result.
 
 This is v1 in public — not finished, and I'm deliberately shipping it early so real edge cases shape Increment #2.
@@ -46,7 +46,7 @@ If it gets a verdict wrong, hit **"Wrong verdict? Report it"** on the result or 
 | **0:00–0:05** | Close-up on phone / staged news-style text card | *"Lost $4,000 tapping one fake delivery link — and the bank said I authorized it."* |
 | **0:05–0:11** | Quick POV ordering something online → `"2 days later"` → fake delivery fee SMS pops up | *"I was actually waiting on a package, so my thumb went straight for the link..."* |
 | **0:11–0:15** | Thumb hovers 1mm above link → flashback cut (`"I was expecting a package..."`) → pulls back | *"Then I remembered John's story."* |
-| **0:15–0:26** | **Real screen recording:** copy SMS → paste into `catphish.web.app/scan` (no login) → instant **MALICIOUS** verdict showing domain age + spoofed URL | *"Paste it into CatPhish AI — no account needed. Domain registered 2 days ago, lookalike link caught before I tapped."* |
+| **0:15–0:26** | **Real screen recording:** copy SMS → paste into `catphish.web.app/scan` (no login) → instant **MALICIOUS** verdict showing domain age + spoofed URL | *"Paste it into CatPhish — no account needed. Domain registered 2 days ago, lookalike link caught before I tapped."* |
 | **0:26–0:32** | Clean dark end-card with monoline lynx mark + `catphish.web.app/scan` | *"John didn't know. Now you do. Link in bio — send me your weirdest scam text and I'll test it next."* |
 
 ---

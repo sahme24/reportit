@@ -18,7 +18,7 @@ Lower register, quiet intensity, almost muttered.
 
 Calm, confident, steady pace. ~20 seconds, roughly 50 words, so keep it even.
 
-> This is ReportIT.ai. Paste a suspicious email or text, and it scans the
+> This is CatPhish. Paste a suspicious email or text, and it scans the
 > headers, the links, and the sender reputation. It flags exactly why
 > something looks like a scam, not just yes or no. Then it generates a
 > report ready to submit to the authorities. No account needed. No

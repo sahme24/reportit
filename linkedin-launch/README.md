@@ -1,15 +1,15 @@
-# CatPhish AI Build-in-Public Launch Pack
+# CatPhish Build-in-Public Launch Pack
 
 Weekly build-in-public cadence modeled on shipping small increments in public and folding user feedback directly into the next release.
 
-> **Unified Brand:** Always use **CatPhish AI** (`https://catphish.web.app/scan`). The older `ReportIT.ai` drafts (`01-reveal-post.txt` through `06-checklist.md`) are archived here for reference only — do not publish mixed branding.
+> **Unified Brand:** Always use **CatPhish** (`https://catphish.web.app/scan`). The older launch drafts (`01-reveal-post.txt` through `06-checklist.md`) are archived here for reference only — do not publish mixed branding.
 
 ## Files
 
 | File | Use it for |
 |---|---|
 | `00-increment-1-post.md` | **Active:** Increment #1 LinkedIn post, first comment (`catphish.web.app/scan`), 30s POV video beat sheet, and traction metrics |
-| `01-reveal-post.txt` | *Archived* `ReportIT.ai` big-bang reveal draft |
+| `01-reveal-post.txt` | *Archived* long-form reveal draft (CatPhish) |
 | `02-scene1-reporter-script.md` | *Archived* reporter read script |
 | `03-kling-prompts.md` | *Archived* Kling AI prompts (consumer social testing only) |
 | `04-voiceover-scripts.md` | *Archived* trailer VO scripts |
@@ -28,6 +28,8 @@ Weekly build-in-public cadence modeled on shipping small increments in public an
 ## Hard Rules (Do Not Break)
 
 - Never include an external link in the LinkedIn post body — drop `https://catphish.web.app/scan` in the first comment within 1–2 minutes.
+- Never gate the first scan behind a login. The zero-login guest path stays open; sign-in is only for saved history, AI explanations, and sandbox screenshots.
+- Never frame a clean result as a guarantee. Say "no phishing indicators found in the signals we checked."
 - Never leak exact detection regexes, scoring weights, or AI prompt templates publicly (Opsec rule).
 - Never use real broadcast news footage in any clip.
 - Reply to every comment during the first 60–90 minutes and credit contributors whose feedback shipped into the next increment.

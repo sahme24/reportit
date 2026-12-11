@@ -12,10 +12,14 @@ GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import hashlib
+import hmac
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -29,7 +33,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import agent, ai, db, redirects, sandbox
+from threadline import agent, ai, db, inbound, redirects, sandbox
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.report import markdown_report
@@ -612,6 +616,88 @@ async def _detonate_case(case, offline: bool, on_result=None):
         # where the link really went.
         case.chain = sandbox.chain_after_detonation(case.chain, results)
     return results
+
+
+# --------------------------------------------------------------------------
+# Forward-to-scan email
+# --------------------------------------------------------------------------
+
+# Same 1.5 MB ceiling as a pasted message. Base64 inflates by 4/3, so the
+# encoded string gets a proportionally larger pre-check before decoding.
+_INBOUND_MAX_CHARS = _MAX_RAW_CHARS * 4 // 3 + 8
+_INBOUND_TOO_LARGE = (
+    "That message is too large to scan (1.5 MB limit). Forward the message "
+    "itself, not an entire mailbox export.")
+
+# Forwarded mail arrives server-to-server, so the shared secret is the real
+# gate. This per-source cap is only a backstop against a leaked key or a
+# runaway forwarder, and is intentionally generous for a mail provider.
+_INBOUND_HOURLY_LIMIT = int(os.environ.get("REPORTIT_INBOUND_HOURLY_LIMIT", "120"))
+_inbound_hits: dict[str, list[float]] = {}
+
+
+def _inbound_quota_ok(ip_hash: str) -> bool:
+    now = time.monotonic()
+    hits = [t for t in _inbound_hits.get(ip_hash, []) if now - t < 3600]
+    if len(hits) >= _INBOUND_HOURLY_LIMIT:
+        _inbound_hits[ip_hash] = hits
+        return False
+    hits.append(now)
+    _inbound_hits[ip_hash] = hits
+    return True
+
+
+class InboundEmailRequest(BaseModel):
+    raw: str
+    encoding: Literal["base64", "text"] = "text"
+
+
+@app.post("/api/inbound/email")
+async def api_inbound_email(req: InboundEmailRequest, request: Request) -> dict:
+    """Scan an email forwarded by a mail provider or relay.
+
+    Closed by default: without INBOUND_SHARED_SECRET the route answers 503.
+    The caller must send the matching X-Inbound-Secret header. No login is
+    needed, and nothing about the raw message is stored.
+    """
+    secret = os.environ.get("INBOUND_SHARED_SECRET", "")
+    if not secret:
+        raise HTTPException(status_code=503,
+                            detail="Inbound email scanning is not configured.")
+    supplied = request.headers.get("X-Inbound-Secret", "")
+    if not hmac.compare_digest(supplied.encode("utf-8"), secret.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Invalid inbound secret.")
+
+    ip_hash = _client_ip_hash(
+        request.client.host if request.client else None, request.headers)
+    if not _inbound_quota_ok(ip_hash):
+        raise HTTPException(status_code=429,
+                            detail="Too many inbound scans from this source.")
+
+    if len(req.raw) > _INBOUND_MAX_CHARS:
+        raise HTTPException(status_code=413, detail=_INBOUND_TOO_LARGE)
+    if req.encoding == "base64":
+        compact = re.sub(r"\s+", "", req.raw)
+        try:
+            raw = base64.b64decode(compact, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid base64 payload.")
+    else:
+        raw = req.raw.encode("utf-8", errors="replace")
+    if len(raw) > _MAX_RAW_CHARS:
+        raise HTTPException(status_code=413, detail=_INBOUND_TOO_LARGE)
+
+    result = await asyncio.to_thread(
+        inbound.analyze_raw_email, raw,
+        source_hint=request.headers.get("X-Inbound-Source", "") or "forward")
+
+    return {
+        "verdict": result["verdict"],
+        "score": result["score"],
+        "reasons": result["reasons"],
+        "reply": result["reply"],
+        "case_id": result["case_id"],
+    }
 
 
 @app.websocket("/ws/scan")
