@@ -280,6 +280,12 @@
           <input type="text" id="smsSender" placeholder="+1 (555) 013-4477, shortcode, or email">
         </label>
       </div>
+      <div class="hidden" id="shotRow" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <input type="file" id="smsShot" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
+        <button type="button" class="btn ghost" id="shotBtn">Upload screenshot</button>
+        <span id="shotMeta" style="font-size:12.5px;color:var(--dim);">Or upload a screenshot of the text (PNG, JPEG, WebP · max 5 MB; never stored).</span>
+        <button type="button" class="btn ghost hidden" id="shotClear" style="padding:4px 10px;font-size:12px;">Remove</button>
+      </div>
       <textarea id="rawInput" spellcheck="false"></textarea>
       <div class="intake-row">
         <span class="intake-hint">Analysis runs on this server; reputation lookups are optional.</span>
@@ -651,6 +657,16 @@ Outlook: ⋯ → View → View message source.`,
 Include the link if there is one, that's the most important evidence.`,
 };
 
+function clearShot() {
+  const input = $("smsShot");
+  if (input) input.value = "";
+  if ($("shotMeta")) {
+    $("shotMeta").textContent = "Or upload a screenshot of the text (PNG, JPEG, WebP · max 5 MB; never stored).";
+    $("shotMeta").style.color = "var(--dim)";
+  }
+  if ($("shotClear")) $("shotClear").classList.add("hidden");
+}
+
 function setKind(k){
   kind = k;
   $("modeEmail").classList.toggle("active", k === "email");
@@ -660,6 +676,10 @@ function setKind(k){
   $("rawInput").placeholder = PLACEHOLDERS[k];
   $("rawInput").style.minHeight = k === "sms" ? "140px" : "300px";
   $("senderRow").classList.toggle("hidden", k !== "sms");
+  const shotRow = $("shotRow");
+  shotRow.classList.toggle("hidden", k !== "sms");
+  shotRow.style.display = k === "sms" ? "flex" : "none";
+  if (k !== "sms") clearShot();
   $("loadPhish").classList.toggle("hidden", k === "sms");
   $("loadClean").classList.toggle("hidden", k === "sms");
   $("loadSmish").classList.toggle("hidden", k !== "sms");
@@ -736,8 +756,24 @@ async function loadSample(name){
 $("loadPhish").onclick = () => loadSample("phish");
 $("loadClean").onclick = () => loadSample("clean");
 $("loadSmish").onclick = async () => {
+  clearShot();
   await loadSample("smish");
   $("smsSender").value = "+1 (873) 555-0193";
+};
+$("shotBtn").onclick = () => $("smsShot").click();
+$("shotClear").onclick = () => clearShot();
+$("smsShot").onchange = () => {
+  const f = $("smsShot").files && $("smsShot").files[0];
+  if (!f) { clearShot(); return; }
+  if (f.size > 5 * 1024 * 1024) {
+    clearShot();
+    setScanError("That screenshot is too large (5 MB limit). Crop it or paste the text instead.");
+    return;
+  }
+  $("error").textContent = "";
+  $("shotMeta").textContent = `Selected: ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`;
+  $("shotMeta").style.color = "var(--ink)";
+  $("shotClear").classList.remove("hidden");
 };
 setKind("email");
 
@@ -1059,11 +1095,63 @@ async function runScanOverHttp(payload, interrupted){
   return data;
 }
 
+async function runImageScan(file, sender, offline) {
+  setStep("parse", "run", "reading screenshot text (OCR)");
+  const form = new FormData();
+  form.append("file", file, file.name || "screenshot.png");
+  if (sender) form.append("sender", sender);
+  form.append("offline", offline ? "true" : "false");
+
+  const r = await fetch("/api/scan/image", {
+    method: "POST",
+    body: form,
+  });
+  let data = {};
+  try { data = await r.json(); } catch { data = {}; }
+  if (r.status === 401) {
+    const err = new Error("Sign in to scan this message.");
+    err.needsAuth = true;
+    throw err;
+  }
+  if (r.status === 429 && data.detail && data.detail.needs_auth) {
+    const err = new Error(data.detail.message || "Guest scan limit reached.");
+    err.needsAuth = true;
+    throw err;
+  }
+  if (r.status === 429 && data.detail && data.detail.refresh_at !== undefined)
+    throw new Error(quotaMessage(data.detail.refresh_at));
+  if (!r.ok)
+    throw new Error((data.detail && data.detail.message)
+                    || data.detail || r.statusText || `HTTP ${r.status}`);
+
+  ["parse", "urls", "rep"].forEach(s => setStep(s, "done"));
+  const aiSkip = data.tier === "anonymous" || Boolean(data.ai_skipped);
+  const aiMsg = data.tier === "anonymous"
+    ? "guest deterministic mode"
+    : (data.ai_skipped ? "clear deterministic verdict" : "");
+  setStep("ai", aiSkip ? "skip" : "done", aiMsg);
+  const shots = data.sandbox_screenshots || [];
+  if (data.sandbox && data.sandbox.length) {
+    setStep("sandbox", "done", sandboxNote(linkCounts(data.sandbox)));
+    const byHost = Object.fromEntries(shots.map(s => [s.landed_on, s.screenshot]));
+    data.sandbox.forEach(s => addShot({
+      url: s.url, domain: s.landed_on, landed_on: s.landed_on,
+      title: s.title, threat_level: s.threat_level,
+      threat_signals: s.threat_signals, observations: s.observations,
+      error: s.error, screenshot: byHost[s.landed_on] || null,
+    }));
+  } else {
+    setStep("sandbox", "skip", data.tier === "anonymous" ? "sign in for sandbox" : "no links opened");
+  }
+  return data;
+}
+
 $("analyze").onclick = async () => {
   const raw = $("rawInput").value;
-  if (!raw.trim()) {
+  const shotFile = (kind === "sms" && $("smsShot").files && $("smsShot").files[0]) || null;
+  if (!raw.trim() && !shotFile) {
     $("error").textContent = kind === "sms"
-      ? "Paste the text message first." : "Paste a raw email first.";
+      ? "Paste the text message or upload a screenshot first." : "Paste a raw email first.";
     return;
   }
   const btn = $("analyze");
@@ -1094,12 +1182,16 @@ $("analyze").onclick = async () => {
   };
 
   try {
-    try {
-      currentCase = await runScan(payload);
-    } catch (e) {
-      if (!e.transport) throw e;
-      currentCase = await runScanOverHttp(payload, e.interrupted);
-      if (!currentCase) return;   // redirected to login
+    if (shotFile) {
+      currentCase = await runImageScan(shotFile, payload.sender, payload.offline);
+    } else {
+      try {
+        currentCase = await runScan(payload);
+      } catch (e) {
+        if (!e.transport) throw e;
+        currentCase = await runScanOverHttp(payload, e.interrupted);
+        if (!currentCase) return;   // redirected to login
+      }
     }
     // The case itself doesn't record this, but render needs it: an offline
     // scan skips the AI on purpose, and must not be shown as a failed one.
@@ -1530,6 +1622,7 @@ $("exportJson").onclick = () => {
 
 $("newCase").onclick = () => {
   currentCase = null;
+  clearShot();
   resetFeedback();
   $("results").classList.add("hidden");
   $("intake").classList.remove("hidden");

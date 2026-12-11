@@ -20,6 +20,8 @@ import logging
 import os
 import re
 import time
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -33,7 +35,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import agent, ai, db, inbound, redirects, sandbox
+from threadline import agent, ai, db, inbound, ocr, redirects, sandbox
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.report import markdown_report
@@ -313,6 +315,47 @@ def _ai_opinion(case_dict: dict) -> dict | None:
 # hard stop against someone feeding the parser/OCR multi-hundred-MB blobs.
 _MAX_RAW_CHARS = 1_500_000
 
+# A phone screenshot is normally well under 2 MB. The body gets a little
+# slack for multipart headers; the file itself is held to the 5 MB limit.
+_MAX_IMAGE_BYTES = 5 * 1024 * 1024
+_MAX_IMAGE_BODY_BYTES = _MAX_IMAGE_BYTES + 64 * 1024
+_IMAGE_TOO_LARGE = (
+    "That screenshot is too large to scan (5 MB limit). Crop it to the "
+    "message, or paste the text instead.")
+
+
+def _is_supported_image(data: bytes) -> bool:
+    """Magic-byte check for PNG, JPEG, WebP, and GIF."""
+    return (
+        data.startswith(b"\x89PNG\r\n\x1a\n")
+        or data.startswith(b"\xff\xd8\xff")
+        or (len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+        or data.startswith((b"GIF87a", b"GIF89a"))
+    )
+
+
+def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str, bytes]]:
+    """Parse a multipart/form-data body into field name -> (type, bytes).
+
+    The app has no python-multipart dependency, and it only needs the one
+    small form `/api/scan/image` accepts, so the stdlib MIME parser does it.
+    """
+    if "\r" in content_type or "\n" in content_type:
+        return {}
+    header = (f"Content-Type: {content_type}\r\n"
+              "MIME-Version: 1.0\r\n\r\n").encode("latin-1", errors="ignore")
+    message = BytesParser(policy=policy.default).parsebytes(header + body)
+    fields: dict[str, tuple[str, bytes]] = {}
+    if not message.is_multipart():
+        return fields
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if not name:
+            continue
+        fields[name] = (part.get_content_type(),
+                        part.get_payload(decode=True) or b"")
+    return fields
+
 # Sandbox detonation limits. A newsletter can carry 40 links and each one is a
 # real browser page load, so cap the count, run a few at a time, and give any
 # single page a hard deadline.
@@ -432,6 +475,119 @@ async def api_scan(req: ScanRequest, request: Request,
     # Links get detonated for signed-in users (anonymous tier stays deterministic
     # with zero browser RAM / LLM burn).
     sandbox_results = [] if is_anon else await _detonate_case(case, req.offline)
+
+    result = await asyncio.to_thread(
+        _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left)
+    if sandbox_results:
+        result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
+                             for r in sandbox_results]
+        result["sandbox_screenshots"] = [
+            {"landed_on": r.get("landed_on", ""),
+             "screenshot": r["screenshot"]}
+            for r in sandbox_results
+            if r.get("screenshot")
+            and len(r["screenshot"]) <= _SANDBOX_MAX_SHOT_B64]
+    return result
+
+
+@app.post("/api/scan/image")
+async def api_scan_image(request: Request,
+                         user: dict | None = Depends(current_user)) -> dict:
+    """Scan an SMS screenshot: OCR the image, then run the text pipeline.
+
+    Same tier rules and response shape as /api/scan, so scan.html renders it
+    with no special cases. The raw image is never stored.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > _MAX_IMAGE_BODY_BYTES:
+        raise HTTPException(status_code=413, detail=_IMAGE_TOO_LARGE)
+
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > _MAX_IMAGE_BODY_BYTES:
+            raise HTTPException(status_code=413, detail=_IMAGE_TOO_LARGE)
+        chunks.append(chunk)
+
+    content_type = request.headers.get("content-type", "")
+    if not content_type.lower().startswith("multipart/form-data"):
+        raise HTTPException(status_code=415,
+                            detail="Upload the screenshot as a file.")
+    fields = _parse_multipart(content_type, b"".join(chunks))
+    upload = fields.get("file")
+    if upload is None:
+        raise HTTPException(status_code=422,
+                            detail="Choose a screenshot to scan.")
+    file_type, image_bytes = upload
+    if not file_type.startswith("image/"):
+        raise HTTPException(
+            status_code=415,
+            detail="That file isn't an image. Upload a screenshot "
+                   "(PNG, JPEG, or WebP).")
+    if len(image_bytes) > _MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail=_IMAGE_TOO_LARGE)
+    if not image_bytes:
+        raise HTTPException(status_code=422,
+                            detail="The uploaded image was empty.")
+    if not _is_supported_image(image_bytes):
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported image format. Upload a PNG, JPEG, WebP, or GIF screenshot.")
+    if not ocr.is_available():
+        raise HTTPException(
+            status_code=503,
+            detail="Screenshot OCR isn't installed on this server. "
+                   "Paste the text message instead.")
+    sender = fields.get("sender", ("text/plain", b""))[1].decode(
+        "utf-8", errors="replace").strip()
+    offline = fields.get("offline", ("text/plain", b""))[1].strip().lower() in (
+        b"1", b"true", b"on", b"yes")
+
+    is_anon = user is None
+    ip_hash = _client_ip_hash(
+        request.client.host if request.client else None, request.headers
+    ) if is_anon else ""
+
+    used = 0
+    anon_left = 0
+    if is_anon:
+        allowed, anon_left, refresh_at = db.consume_anon_quota(
+            ip_hash, _ANON_DAILY_LIMIT)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "message": f"You've used your {_ANON_DAILY_LIMIT} free guest "
+                               "scans for today. Sign in free with Google for "
+                               "AI analysis, link detonation, and scan history.",
+                    "needs_auth": True,
+                    "refresh_at": refresh_at,
+                })
+        ai_enabled = False
+    else:
+        ai_enabled = ai.is_configured() and not offline
+        if ai_enabled:
+            used, refresh_at = db.ai_usage(user["id"])
+            if used >= _AI_DAILY_LIMIT:
+                raise HTTPException(
+                    status_code=429,
+                    detail={"message": f"You've used your {_AI_DAILY_LIMIT} free "
+                                       "scans for today. Each one frees up 24 "
+                                       "hours after it ran.",
+                            "refresh_at": refresh_at})
+
+    text = await asyncio.to_thread(ocr.extract_text, image_bytes)
+    if not text.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Couldn't read any text from that screenshot. Try a "
+                   "sharper image that shows the whole message.")
+
+    case = await asyncio.to_thread(
+        scan_sms, text, sender=sender, offline=offline,
+        enrich=_sms_enrichment)
+    sandbox_results = [] if is_anon else await _detonate_case(case, offline)
 
     result = await asyncio.to_thread(
         _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left)

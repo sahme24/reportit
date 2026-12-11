@@ -734,3 +734,98 @@ def test_healthz_is_exempt_from_the_canonical_host_redirect():
         app_module._CANONICAL_HOST = original
     assert health.status_code == 200
     assert other.status_code == 307
+
+
+_MINI_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+def test_scan_image_ocr_guest_and_validation(monkeypatch):
+    _clear_anon_state()
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(
+        app_module.ocr,
+        "extract_text",
+        lambda raw: "CRA: Your tax refund is ready. Verify urgently at https://cra-refund-pay.top/login",
+    )
+
+    # Non-multipart rejected
+    r_bad_ct = client.post("/api/scan/image", content=b"hi", headers={"Content-Type": "text/plain"})
+    assert r_bad_ct.status_code == 415
+
+    # Non-image MIME rejected
+    r_txt = client.post(
+        "/api/scan/image",
+        files={"file": ("note.txt", b"hello", "text/plain")},
+    )
+    assert r_txt.status_code == 415
+
+    # Fake image MIME with bad magic bytes rejected
+    r_fake = client.post(
+        "/api/scan/image",
+        files={"file": ("fake.png", b"not actually a png", "image/png")},
+    )
+    assert r_fake.status_code == 415
+
+    # Missing file field rejected
+    r_missing = client.post(
+        "/api/scan/image",
+        files={"other": ("x.png", _MINI_PNG, "image/png")},
+    )
+    assert r_missing.status_code == 422
+
+    # Oversized payload rejected before OCR
+    r_big = client.post(
+        "/api/scan/image",
+        files={"file": ("huge.png", _MINI_PNG + b"0" * (5 * 1024 * 1024 + 100), "image/png")},
+    )
+    assert r_big.status_code == 413
+
+    # OCR unavailable returns 503 and does NOT consume guest quota
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: False)
+    r_no_ocr = client.post(
+        "/api/scan/image",
+        files={"file": ("sms.png", _MINI_PNG, "image/png")},
+        data={"offline": "true"},
+    )
+    assert r_no_ocr.status_code == 503
+
+    # Valid guest screenshot scans run deterministically and count against guest quota
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    r1 = client.post(
+        "/api/scan/image",
+        files={"file": ("sms.png", _MINI_PNG, "image/png")},
+        data={"sender": "+18735550193", "offline": "true"},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["kind"] == "sms"
+    assert d1["tier"] == "anonymous"
+    assert d1["verdict"] in ("MALICIOUS", "SUSPICIOUS")
+    assert d1["anon_scans_left"] == app_module._ANON_DAILY_LIMIT - 1
+
+    # Second scan succeeds, third hits 429 needs_auth
+    r2 = client.post(
+        "/api/scan/image",
+        files={"file": ("sms.png", _MINI_PNG, "image/png")},
+        data={"offline": "true"},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["anon_scans_left"] == 0
+
+    r3 = client.post(
+        "/api/scan/image",
+        files={"file": ("sms.png", _MINI_PNG, "image/png")},
+        data={"offline": "true"},
+    )
+    assert r3.status_code == 429
+    assert r3.json()["detail"]["needs_auth"] is True
+
+    # Signed-in empty OCR text returns 422
+    monkeypatch.setattr(app_module.ocr, "extract_text", lambda raw: "   ")
+    c = _signed_in_client()
+    r_empty = c.post(
+        "/api/scan/image",
+        files={"file": ("blank.png", _MINI_PNG, "image/png")},
+        data={"offline": "true"},
+    )
+    assert r_empty.status_code == 422

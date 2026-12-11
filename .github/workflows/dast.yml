@@ -19,8 +19,6 @@ on:
     workflows: ["CI/CD"]
     types: [completed]
     branches: [main]
-  push:
-    branches: [main]
 
 permissions:
   contents: read

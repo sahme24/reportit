@@ -34,6 +34,8 @@ jobs:
         run: ruff check .
 
       - name: Tests (pytest)
+        env:
+          REPORTIT_SANDBOX: "off"
         run: python -m pytest -q
 
   security:
