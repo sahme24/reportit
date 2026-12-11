@@ -150,6 +150,10 @@ def purge_stale() -> None:
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (_now(),))
         conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
         conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
+        # The rating is worth keeping; whose network it came from is only
+        # needed for the daily limit.
+        conn.execute("UPDATE feedback SET ip_hash = '' WHERE created_at < ?"
+                     " AND ip_hash != ''", (anon_cutoff,))
 
 
 # --------------------------------------------------------------------------

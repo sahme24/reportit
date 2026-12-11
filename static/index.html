@@ -41,14 +41,28 @@
   /* ------------------------------------------------------------ hero */
   .hero {
     position: relative;
-    min-height: 100vh;
-    min-height: 100svh;
+    /* The announcement bar sits above the hero in normal flow, so its
+       height comes off here. Otherwise the canal lands below the fold. */
+    --bar: 0px;
+    min-height: calc(100vh - var(--bar));
+    min-height: calc(100svh - var(--bar));
     max-height: 980px;
     overflow: hidden;
     /* The art is dark in both themes, so the hero's text is fixed light
        rather than following --ink, which flips to near-black in light. */
     color: #FFFFFF;
     background: #0F0B08;
+  }
+  body:has(.announce) .hero { --bar: 39px; }
+  /* The art is anchored to its bottom edge, so a wide screen crops roof
+     rather than the canal, where the fish is caught. The moon is its own
+     element because that crop would otherwise take it. */
+  .hero-moon { position: absolute; z-index: 1; top: 7%; right: 13%; width: 76px; height: 76px; pointer-events: none; }
+  /* Keeps the nav readable when a lit window ends up behind it. */
+  .hero::after {
+    content: ''; position: absolute; inset: 0 0 auto; height: 130px;
+    background: linear-gradient(180deg, rgba(15,11,8,0.88), rgba(15,11,8,0));
+    pointer-events: none;
   }
   .hero-art {
     position: absolute; inset: 0;
@@ -97,6 +111,7 @@
        in, so they move to the top over a scrim, and the art shows below
        them with both the cat window and the canal catch framed. */
     .hero { min-height: 760px; }
+    .hero-moon { display: none; }
     .hero-art { top: auto; bottom: 0; height: 340px; }
     .hero::before {
       content: ''; position: absolute; inset: 0; z-index: 1;
@@ -470,7 +485,7 @@
      action so there are never two of the same button on screen. */
   .float-cta {
     position: fixed; left: 50%; bottom: 22px; z-index: 30;
-    transform: translate(-50%, 140%);
+    transform: translate(-50%, 200%);
     /* Centred with left:50% it only gets half the viewport to size into,
        so on a phone the label wrapped onto two lines. */
     white-space: nowrap;
@@ -485,7 +500,7 @@
 
 <!-- ================================================================ hero -->
 <header class="hero">
-  <svg class="hero-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <svg class="hero-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <defs>
       <style>
         @keyframes heroWindowPulse {
@@ -605,10 +620,6 @@
       <pattern id="hero-brick" width="64" height="36" patternUnits="userSpaceOnUse">
         <path d="M0 18 H64 M0 36 H64 M20 0 V18 M52 18 V36" stroke="#000" stroke-width="2" opacity="0.17"/>
       </pattern>
-      <mask id="hero-moon-cut">
-        <rect width="1600" height="900" fill="#fff"/>
-        <circle cx="1364" cy="134" r="32" fill="#000"/>
-      </mask>
       <clipPath id="hero-water-above">
         <rect x="0" y="0" width="1600" height="825"/>
       </clipPath>
@@ -639,8 +650,6 @@
       <circle cx="1508" cy="322" r="1.1" opacity="0.42"/>
       <circle cx="1256" cy="34" r="1.1" opacity="0.65"/>
     </g>
-
-    <circle cx="1346" cy="144" r="34" fill="#F4E4C1" mask="url(#hero-moon-cut)"/>
 
     <rect x="-20" y="108" width="845" height="650" fill="url(#hero-wall)"/>
     <rect x="-20" y="108" width="845" height="650" fill="url(#hero-brick)"/>
@@ -809,6 +818,13 @@
     </g>
 
     <rect width="1600" height="900" fill="url(#hero-vignette)"/>
+  </svg>
+  <svg class="hero-moon" viewBox="1312 110 68 68" aria-hidden="true">
+    <mask id="hero-moon-cut">
+      <rect x="1300" y="90" width="100" height="100" fill="#fff"/>
+      <circle cx="1364" cy="134" r="32" fill="#000"/>
+    </mask>
+    <circle cx="1346" cy="144" r="34" fill="#F4E4C1" mask="url(#hero-moon-cut)"/>
   </svg>
   <div class="hero-copy">
     <h1 aria-label="Know if that email or text is real.">
@@ -1104,7 +1120,7 @@
         <span class="plan-kicker">Online scan</span>
         <h3>Everything we've got</h3>
         <p class="plan-lead">Every check, the link sandbox and the AI's written verdict.</p>
-        <div class="price">3 <small>free scans every 24 hours</small></div>
+        <div class="price">3 <small>free scans every 24 hours, with a free account</small></div>
         <ul>
           <li>Redirects followed hop by hop</li>
           <li>Links opened in a sandbox, with screenshots</li>
@@ -1114,9 +1130,9 @@
       </div>
       <div class="plan reveal">
         <span class="plan-kicker">Offline scan</span>
-        <h3>Nothing leaves the page</h3>
+        <h3>Nothing leaves our server</h3>
         <p class="plan-lead">The built-in checks only. No lookups, no sandbox, no AI.</p>
-        <div class="price">&infin; <small>unlimited</small></div>
+        <div class="price">&infin; <small>unlimited when signed in</small></div>
         <ul>
           <li>Lookalike domains and odd characters</li>
           <li>Sender authentication from the headers</li>
@@ -1138,13 +1154,15 @@
           <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
           Paste it into the scanner. That's it.</div></details>
       <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-        <div class="acc-body">Yes. First we follow each redirect and record every hop, then we open the final page in a throwaway headless browser on our server, never in your browser. You get a screenshot, where the link really ended up, and whether it asks for a password. Tick &ldquo;offline&rdquo; if you'd rather we didn't: opening a link tells the sender their message was read.</div></details>
+        <div class="acc-body">Yes. First we follow each redirect and record every hop. If you're signed in, we then open the final page in a throwaway headless browser on our server, never in your browser. You get a screenshot, where the link really ended up, and whether it asks for a password. Tick &ldquo;offline&rdquo; if you'd rather we didn't: opening a link tells the sender their message was read.</div></details>
+      <details class="acc"><summary>Do I need an account?</summary>
+        <div class="acc-body">No. You get a couple of scans a day without one, using the built-in checks and threat lookups. A free account adds the AI verdict, link screenshots and your case history.</div></details>
       <details class="acc"><summary>Do you check against threat intel?</summary>
         <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. All lookups are optional; run fully offline if you prefer.</div></details>
       <details class="acc"><summary>What if I just want the built-in checks?</summary>
         <div class="acc-body">Tick the &ldquo;offline&rdquo; box. We still catch lookalike domains, odd characters, suspicious endings like .top, and failed sender checks. No internet calls needed.</div></details>
       <details class="acc"><summary>What doesn't it do?</summary>
-        <div class="acc-body">We don't open attachments or run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And a clean result isn't a guarantee: it means no phishing indicators showed up in the signals we checked.</div></details>
+        <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And a clean result isn't a guarantee: it means no phishing indicators showed up in the signals we checked.</div></details>
       <details class="acc"><summary>How is this different from my spam filter?</summary>
         <div class="acc-body">Your email provider catches obvious spam. CatPhish is for what already got through and looks real. Your provider says &ldquo;blocked.&rdquo; We say why.</div></details>
     </div>
@@ -1157,7 +1175,7 @@
     <h2>Try it on your next<br>suspicious message</h2>
     <p>Paste it in and get an answer before you click anything.</p>
     <a href="/scan" class="btn light lg"><img class="btn-icon" src="/static/favicon.svg?v=20261210" alt="">Scan a message</a>
-    <p class="fine">Free account, no card. Offline scans are unlimited.</p>
+    <p class="fine">No account needed for your first scans each day. No card.</p>
   </div>
 </section>
 </main>
@@ -1186,7 +1204,7 @@
       </div>
       <div class="foot-col">
         <h4>About</h4>
-        <a href="#trust">Privacy</a>
+        <a href="/privacy">Privacy policy</a>
         <a href="#faq">Questions</a>
         <a href="https://www.linkedin.com/in/salmanahmed18" target="_blank" rel="noopener">Built by Salman Ahmed</a>
       </div>
@@ -1202,7 +1220,7 @@
   <img class="btn-icon" src="/static/favicon.svg?v=20261210" alt="">Scan a message
 </a>
 
-<script src="/static/shared.js?v=20261210"></script>
+<script src="/static/shared.js?v=20261211"></script>
 <script>
 // No redirect for signed-in visitors: the logo in the navbar points here, so
 // bouncing them to /dashboard makes the landing page unreachable once you

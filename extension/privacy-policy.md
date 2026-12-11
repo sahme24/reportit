@@ -27,7 +27,7 @@ you have not opened, and it does not search your mailbox.
 ## What it sends
 
 When you click Scan, the extension sends the fields above to the CatPhish scan
-API at `POST /api/scan` on `https://catphish.web.app` (or a different API base
+API at `POST /api/scan` on `https://catphish-22592.northcentralus.cloudapp.azure.com` (or a different API base
 you configure yourself for development). The request body is JSON:
 
 ```json
@@ -86,11 +86,11 @@ at the same URL.
 
 ## Contact
 
-Questions or deletion requests: **TODO: replace with a monitored contact
-address (for example privacy@your-domain)**.
+Questions or deletion requests: open an issue at
+<https://github.com/sahme24/reportit/issues>. Issues are public, so don't put
+the message you scanned or your email address in one.
 
 <!--
-Before publishing: replace the TODO contact placeholder with a real, monitored
-inbox, host this file at a public URL, and use that URL in the Chrome Web Store
-listing. Keep this file in sync with the extension's actual behavior.
+The public version is static/privacy.html, served at /privacy. Keep the two in
+sync with what the extension actually does.
 -->

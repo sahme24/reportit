@@ -1,5 +1,7 @@
 // CatPhish Manifest V3 Background Service Worker
-const DEFAULT_API_BASE = "https://catphish.web.app";
+// The app server itself, not catphish.web.app: that address only redirects
+// here, and a redirect turns the scan's POST into a GET, which is a 405.
+const DEFAULT_API_BASE = "https://catphish-22592.northcentralus.cloudapp.azure.com";
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 const BADGE_CONFIG = {

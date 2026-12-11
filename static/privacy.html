@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · CatPhish</title>
+<meta name="description" content="What CatPhish reads, sends and keeps when you scan a message.">
+<link rel="icon" href="/favicon.ico?v=20261210" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261210">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261210">
+<meta name="theme-color" content="#14100C">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="/static/theme.css?v=20261210">
+<style>
+  .policy { max-width: 68ch; margin: 0 auto; padding: 56px 24px 96px; line-height: 1.7; }
+  .policy h1 { font-size: clamp(34px, 5vw, 48px); margin: 0 0 8px; }
+  .policy h2 { font-size: 25px; margin: 44px 0 10px; }
+  .policy .date { color: var(--dim); margin: 0 0 28px; }
+  .policy li { margin: 8px 0; }
+</style>
+</head>
+<body>
+<div id="topbar"></div>
+<main class="policy">
+  <h1>Privacy policy</h1>
+  <p class="date">Last updated 11 December 2026. Covers the CatPhish website and Chrome extension.</p>
+
+  <p>CatPhish reads a message when you ask it to, and doesn't save the message itself.
+    We don't sell your data or use it for advertising.</p>
+
+  <h2>What we read</h2>
+  <ul>
+    <li><b>On the website:</b> the email, text or screenshot you submit.</li>
+    <li><b>In the Chrome extension:</b> the Gmail message you have open: its sender, reply-to
+      address, subject, the first 2,000 characters of text and up to 25 links. It's sent to
+      us only when you click Scan. The extension can't search your mailbox.</li>
+  </ul>
+
+  <h2>Who else sees part of it</h2>
+  <p>An online scan uses outside services. Each one gets only what it needs:</p>
+  <ul>
+    <li><b>Anthropic</b> (signed-in scans) gets the sender, subject, links, our findings, a short
+      excerpt of the message and screenshots of linked pages, to write the AI verdict.</li>
+    <li><b>VirusTotal, AbuseIPDB, URLhaus and domain registries</b> may get the domains, links
+      and sending server address found in the message.</li>
+    <li><b>Hybrid Analysis</b> may get a fingerprint (hash) of an attachment, never the file.</li>
+    <li><b>The linked websites</b> are visited from our server. Their owner may be able to tell
+      that the link was opened.</li>
+  </ul>
+  <p>Tick &ldquo;offline&rdquo; to skip all of these. The message still comes to our server to be checked.</p>
+
+  <h2>What we keep</h2>
+  <ul>
+    <li><b>Without an account:</b> no scan history. We keep a scrambled form of your IP address
+      to count free scans. It's cleared once it is more than 48 hours old, the next time
+      someone scans or signs in.</li>
+    <li><b>With an account:</b> your name and email from Google, and for each scan the sender,
+      subject, main link domain, verdict, score and date. Never the message body. We use past
+      senders and domains to spot repeat offenders.</li>
+    <li><b>If you rate a result:</b> the rating, the case number and any note you write.</li>
+    <li><b>Server logs:</b> our web server records visits, including IP addresses. Old logs are
+      overwritten as new ones come in.</li>
+    <li><b>In your browser:</b> a sign-in cookie and your display preferences. The extension also
+      keeps recent results until you close the browser.</li>
+  </ul>
+
+  <h2>Deleting your data</h2>
+  <p>Ask us through the <a href="https://github.com/sahme24/reportit/issues" target="_blank" rel="noopener">CatPhish
+    issues page</a> and we'll arrange it. That page is public, so don't post the message you
+    scanned or your email address there. Uninstalling the extension removes what it stored.</p>
+
+  <h2>Children and changes</h2>
+  <p>CatPhish isn't meant for children under 13. If this policy changes, we'll update this page
+    and the date at the top.</p>
+</main>
+<script src="/static/shared.js?v=20261211"></script>
+<script>CatPhish.topbar("/privacy");</script>
+</body>
+</html>
