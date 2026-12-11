@@ -8,4 +8,4 @@ requests>=2.32
 anthropic>=0.116   # server-side refusal fallbacks (fallbacks=[...])
 pillow>=10.0
 pytesseract>=0.3.13
-playwright>=1.40
+playwright>=1.65.3
