@@ -1,0 +1,79 @@
+name: Deploy
+
+# Production deploy, gated on the full CI/CD workflow passing on main:
+# lint + tests, gitleaks, Semgrep SAST, pip-audit, Trivy (filesystem,
+# config, image), the non-root container checks, and the signed image
+# build. Nothing reaches the VM unless that run is green.
+#
+# Requires three repository secrets (Settings > Secrets and variables >
+# Actions):
+#   VM_HOST    - the VM's hostname, e.g. catphish-22592.northcentralus.cloudapp.azure.com
+#   VM_SSH_KEY - the private key whose public half is in the VM's ~/.ssh/authorized_keys
+#   VM_USER    - optional, defaults to azureuser
+#
+# If the secrets are absent the job succeeds with a notice instead of
+# failing, so a repo without deploy credentials still works.
+
+on:
+  workflow_run:
+    workflows: ["CI/CD"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to production VM
+    runs-on: ubuntu-latest
+    environment: production
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Check deploy credentials
+        id: gate
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        run: |
+          if [ -z "$VM_HOST" ] || [ -z "$VM_SSH_KEY" ]; then
+            echo "::notice::Set VM_HOST and VM_SSH_KEY secrets to enable deploys. Skipping."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy over SSH
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        run: |
+          USER_NAME="${VM_USER:-azureuser}"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key \
+              -o StrictHostKeyChecking=accept-new \
+              -o ServerAliveInterval=30 \
+              "$USER_NAME@$VM_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd "$HOME/catphish"
+          git fetch --prune origin
+          git checkout main
+          git reset --hard origin/main
+          cd deploy
+          docker compose --env-file ../.env up -d --build --remove-orphans
+          docker image prune -f
+          # The app port is intentionally not published to the host, so probe
+          # it inside the container where it actually listens.
+          docker compose exec -T app python -c \
+            "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=5)"
+          echo "deployed $(git rev-parse --short HEAD)"
+          REMOTE

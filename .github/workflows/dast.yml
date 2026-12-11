@@ -1,0 +1,76 @@
+name: DAST
+
+# Dynamic (running-app) security testing. OWASP ZAP baseline is a passive
+# scan: it crawls the deployed site and reports missing headers, insecure
+# cookies, exposed files and obvious misconfigurations. It sends no attack
+# payloads, so it is safe to run against production.
+#
+# Target comes from the repository variable SITE_URL (already used by
+# keepalive.yml) or DAST_TARGET if you want to point it elsewhere.
+#
+# Report-only for now (-I): findings land in the run summary and artifact
+# without failing the build. Flip the flag once the baseline is triaged.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "31 7 * * 1" # weekly, Monday 07:31 UTC (after CodeQL)
+  workflow_run:
+    workflows: ["CI/CD"]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  zap-baseline:
+    name: OWASP ZAP baseline
+    runs-on: ubuntu-latest
+    # Never scan after a red CI/CD run; schedule/manual always run.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Resolve target
+        id: target
+        env:
+          DAST_TARGET: ${{ vars.DAST_TARGET }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          URL="${DAST_TARGET:-$SITE_URL}"
+          if [ -z "$URL" ]; then
+            echo "::notice::Set the SITE_URL or DAST_TARGET repository variable to enable DAST."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "url=$URL" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: ZAP baseline scan
+        if: steps.target.outputs.skip == 'false'
+        run: |
+          mkdir -p zap
+          docker run --rm \
+            -v "$PWD/zap:/zap/wrk/:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py \
+              -t "${{ steps.target.outputs.url }}" \
+              -r zap-report.html \
+              -J zap-report.json \
+              -w zap-report.md \
+              -I
+
+      - name: Publish report to run summary
+        if: always() && steps.target.outputs.skip == 'false'
+        run: |
+          if [ -f zap/zap-report.md ]; then
+            cat zap/zap-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload report
+        if: always() && steps.target.outputs.skip == 'false'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: zap-baseline-report
+          path: zap/
