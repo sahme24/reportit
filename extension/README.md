@@ -9,7 +9,7 @@ found, never that the message is definitely safe.
 - Manifest V3, Chrome / Edge (Chromium).
 - Works inline in Gmail (a "Scan with CatPhish" button appears under the message
   header) and from the toolbar popup for pasted text or URLs.
-- Production API: `https://catphish.web.app`.
+- Production API: `https://catphish-22592.northcentralus.cloudapp.azure.com`.
 
 ## Develop: load unpacked
 
@@ -26,7 +26,7 @@ script only take effect after the Gmail tab is reloaded.
 ### Point at a local API instead of production
 
 The API base is read from `chrome.storage.local` under the key `apiBase`. The
-default is `https://catphish.web.app`. To use a local server:
+default is `https://catphish-22592.northcentralus.cloudapp.azure.com`. To use a local server:
 
 1. Start the backend from the repo root (default `http://127.0.0.1:8000`):
    ```bash
@@ -42,7 +42,7 @@ default is `https://catphish.web.app`. To use a local server:
    ```json
    "host_permissions": [
      "https://mail.google.com/*",
-     "https://catphish.web.app/*",
+     "https://catphish-22592.northcentralus.cloudapp.azure.com/*",
      "http://127.0.0.1/*",
      "http://localhost/*"
    ]
@@ -62,7 +62,7 @@ default is `https://catphish.web.app`. To use a local server:
 | --- | --- |
 | `storage` | Saves your optional `apiBase` override and keeps a small session-only cache of recent scan verdicts. Session data is cleared when the browser closes. |
 | `https://mail.google.com/*` | Injects the inline scan button and reads the currently open message's sender, subject, visible body snippet, and links so it can scan on request. Nothing is sent until you click Scan. |
-| `https://catphish.web.app/*` | Calls `POST /api/scan`, opens the sign-in/report pages, and sends the session cookie for signed-in scans. |
+| `https://catphish-22592.northcentralus.cloudapp.azure.com/*` | Calls `POST /api/scan`, opens the sign-in/report pages, and sends the session cookie for signed-in scans. |
 
 No `tabs`, `cookies`, `webRequest`, or `<all_urls>` access is requested. The
 extension does not read other tabs or messages you have not opened. It only
@@ -105,7 +105,7 @@ README, privacy policy, `package.sh`, and `dist/` are excluded. It needs
       reading in Gmail for phishing signs and explains the result." Do not
       describe unrelated features.
 - [ ] **Privacy policy URL**: host `extension/privacy-policy.md` at a public URL
-      (for example `https://catphish.web.app/privacy`) and paste that URL into
+      (for example `https://catphish-22592.northcentralus.cloudapp.azure.com/privacy`) and paste that URL into
       the listing. The policy must be reachable without sign-in.
 - [ ] **Screenshots**: at least one 1280×800 or 640×400 PNG/JPEG showing the
       inline Gmail button and a verdict drawer. 1–5 screenshots total; add a
@@ -118,7 +118,7 @@ README, privacy policy, `package.sh`, and `dist/` are excluded. It needs
       the single purpose. Link the privacy policy.
 - [ ] **Permission justifications**: `storage` → API base + session cache;
       `mail.google.com` → read the currently open message so the user can scan
-      it; `catphish.web.app` → call the scan API and open sign-in/report pages.
+      it; `catphish-22592.northcentralus.cloudapp.azure.com` → call the scan API and open sign-in/report pages.
 - [ ] **Remote code**: confirm none. All JavaScript ships in the zip; the
       extension only fetches JSON from `/api/scan`, never scripts or `eval`.
 - [ ] **Version bump**: update `version` in `manifest.json` for every upload

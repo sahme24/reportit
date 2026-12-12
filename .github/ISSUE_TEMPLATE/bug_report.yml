@@ -1,0 +1,71 @@
+name: Bug report
+description: "Something is broken: an error, a page that won't load, the extension, sign-in, or exports."
+title: "[Bug]: "
+labels:
+  - bug
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a verdict you disagree with, use the **Wrong verdict** form instead.
+        **Never paste passwords, session cookies, API keys or anyone's personal messages.**
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and didn't find a duplicate.
+          required: true
+        - label: I removed personal details, credentials and live links from everything below.
+          required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Scanning (email, text or screenshot)
+        - Link sandbox or AI review
+        - Sign-in, history or dashboard
+        - Chrome extension
+        - Forward-to-scan email
+        - Self-hosting, Docker or CI
+        - Docs
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the scan page
+        2. Click Load smishing sample, then Scan
+        3. See ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the error text if there was one.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Where
+      description: Browser and OS, the live site or your own instance (with commit), extension version if relevant.
+      placeholder: Chrome 140 on Windows 11, live site

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatPhish — scam email checker",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Scan the email you're reading for phishing signs, with plain-English reasons and risky links shown.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -24,7 +24,7 @@
   ],
   "host_permissions": [
     "https://mail.google.com/*",
-    "https://catphish.web.app/*"
+    "https://catphish-22592.northcentralus.cloudapp.azure.com/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js",

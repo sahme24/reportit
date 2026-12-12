@@ -1,11 +1,28 @@
 # Deploying CatPhish to Hugging Face Spaces
 
-The current home of the live app. Free, no credit card at any point, and
-enough memory that link detonation actually runs — which no other free tier
-offers.
+A free alternative host: no credit card at any point, and enough memory
+that link detonation actually runs. The live app now runs on an Azure VM
+(see [README.md](README.md)); this guide is kept for anyone who wants a
+card-free instance of their own.
 
-The config lives in the YAML block at the top of the repo's root
-`README.md`; Hugging Face reads it, GitHub renders it as a small table.
+Hugging Face reads its Space config from a YAML block at the very top of the
+Space's `README.md`. The GitHub README no longer carries it, so put this at
+the top of the README in your Space repo:
+
+```yaml
+---
+title: CatPhish
+emoji: 🐱
+colorFrom: yellow
+colorTo: red
+sdk: docker
+app_port: 8080
+pinned: false
+short_description: Paste a suspicious email, get an analyst-grade verdict
+---
+```
+
+`app_port` must match the port the Dockerfile's uvicorn listens on.
 
 ---
 

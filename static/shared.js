@@ -64,8 +64,7 @@ const CatPhish = {
 
     const banner = localStorage.getItem("catphish-banner") === "off" ? "" : `
       <div class="announce">
-        New: every scan now follows each link's redirects hop by hop, then
-        opens where it lands in a sandbox.
+        New: check a message without an account, or upload a screenshot of a text.
         <button class="dismiss" aria-label="Dismiss" onclick="CatPhish.dismissBanner()">✕</button>
       </div>`;
 
