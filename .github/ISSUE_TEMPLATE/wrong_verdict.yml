@@ -1,0 +1,69 @@
+name: Wrong verdict
+description: CatPhish missed a scam, or flagged a real message as one.
+title: "[Verdict]: "
+labels:
+  - detection
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping CatPhish catch more. This issue is **public**, so:
+        - **Defang every link**: `hxxps://example[.]com`, never a clickable URL.
+        - **Remove personal details**: your name, email address, phone number, account numbers and tracking codes.
+        - **Never paste a password, a one-time code or a real login link.**
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed personal details and defanged every link.
+          required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - Missed scam (it said likely clean or suspicious, but it's a scam)
+        - False alarm (it flagged a real message)
+        - Right verdict, wrong reasons
+    validations:
+      required: true
+
+  - type: dropdown
+    id: type
+    attributes:
+      label: Message type
+      options:
+        - Email (pasted source)
+        - Text message (SMS)
+        - Screenshot upload
+        - Chrome extension (Gmail)
+        - Forwarded email
+    validations:
+      required: true
+
+  - type: input
+    id: case
+    attributes:
+      label: Case number and verdict
+      placeholder: "Case #2259, 12/100, likely clean"
+
+  - type: textarea
+    id: message
+    attributes:
+      label: The message (sanitised)
+      description: Headers and body with personal details removed and links defanged. The From, Reply-To and authentication lines are the most useful parts.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why the verdict is wrong
+      placeholder: The sender domain is a look-alike of the real bank's domain, and the real bank never texts links.
+    validations:
+      required: true
