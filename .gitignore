@@ -26,3 +26,6 @@ firebase-debug.log
 
 # Built extension package
 extension/dist/
+
+# Unreleased launch drafts and video -- local only, not for the public repo
+linkedin-launch/
