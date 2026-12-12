@@ -29,3 +29,13 @@ extension/dist/
 
 # Unreleased launch drafts and video -- local only, not for the public repo
 linkedin-launch/
+
+# Local agent config, notes and one-off setup scripts -- not for the public repo
+.opencode/
+OPENCODE_AGENT.md
+opencode.json
+skills-lock.json
+AGENT_BOARD.md
+SANDBOX_FEATURE.md
+deploy_catphish.bat
+setup-cicd.sh
